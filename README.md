@@ -6,6 +6,18 @@ Free for churches and other non-commercial use. Nobody may sell it or make money
 
 **Status: early (0.1.0).** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The Mac app has been tested at that church: recording, playback, offload to a NAS and Planning Center. It has not yet run anywhere else, so expect rough edges and please report them.
 
+![The sessions list, a service split into its songs, and playback](docs/sessions.png)
+
+*Pick a session, pick a song, press play: the recording goes back into your console. (Demo data.)*
+
+![Recording a service](docs/recording.png)
+
+*While recording: who is scheduled, the sections so far from ProPresenter, and the time.*
+
+![The setup page](docs/setup.png)
+
+*Setup: audio device, channel map, ProPresenter, Planning Center, archive and schedule.*
+
 ## What you need
 
 - A Mac on the same network as your console's audio, with the audio device your console's virtual soundcheck appears as (Waves SoundGrid, Dante Virtual Soundcard, an audio interface…).
