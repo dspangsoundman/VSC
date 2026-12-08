@@ -1410,6 +1410,9 @@ class H(BaseHTTPRequestHandler):
         if p in ("/", "/index.html", "/settings"):
             with open(os.path.join(UI, "settings.html" if p == "/settings" else "index.html"), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
+        if p == "/v3.css":
+            with open(os.path.join(UI, "v3.css"), "rb") as f:
+                return self._send(200, f.read(), "text/css; charset=utf-8")
         if p == "/api/settings":
             return self._send(200, settings_view())
         if p == "/api/pco/service_types":

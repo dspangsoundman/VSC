@@ -4,13 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VSC</title>
+<link rel="stylesheet" href="/v3.css">
 <style>
-:root{--bg:#0b0b0c;--bg2:#131315;--surface:#1a1a1d;--surface2:#212125;--hover:#27272b;
---text:#ececee;--text2:#8e8e96;--text3:#6e6e76;--accent:#3dbfe8;--gold:#bca944;--border:#28282c;--border2:#36363c;
---ok:#34d399;--warn:#fbbf24;--danger:#f87171;--r-sm:6px;--r-md:10px;--r-lg:14px;
---fs-xs:.8125rem;--fs-sm:.875rem;--fs-md:.9375rem;--fs-lg:1.0625rem;--fs-xl:1.375rem;--fs-2xl:1.9rem;--tap:48px;color-scheme:dark}
 /* recording: the whole page turns red/orange */
-body.rec{--accent:#ff6a3d;--bg:#120908;--bg2:#1a0d0b;--surface:#22110e;--surface2:#2b1612;--hover:#351b16;--border:#3a1f19;--border2:#532a21}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{font-size:17px}html,body{margin:0;height:100%;background:var(--bg);color:var(--text);overflow:hidden}
 body{font:var(--fs-md)/1.4 -apple-system,BlinkMacSystemFont,"Poppins","Segoe UI",sans-serif;user-select:none;-webkit-font-smoothing:antialiased}
@@ -81,12 +77,12 @@ h1{font-size:var(--fs-2xl);margin:0;line-height:1.15}h2{font-size:var(--fs-xl);m
 .sw i{width:2.5rem;height:1.45rem;border-radius:999px;background:var(--border2);position:relative;flex:none}
 .sw i:after{content:"";position:absolute;top:2px;left:2px;width:calc(1.45rem - 4px);height:calc(1.45rem - 4px);border-radius:50%;background:var(--text2)}
 .sw[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
-.sw[aria-pressed=true] i{background:var(--accent)}.sw[aria-pressed=true] i:after{left:calc(2.5rem - 1.45rem + 2px);background:#06232d}
+.sw[aria-pressed=true] i{background:var(--accent)}.sw[aria-pressed=true] i:after{left:calc(2.5rem - 1.45rem + 2px);background:var(--accent-ink)}
 /* preview */
 .tp{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
 .tp button{width:3.4rem;min-height:3.4rem;padding:0;border-radius:50%}
 .tp button svg{width:1.45rem;height:1.45rem;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.tp button.play{width:4.4rem;min-height:4.4rem;background:var(--accent);border-color:var(--accent);color:#06232d}
+.tp button.play{width:4.4rem;min-height:4.4rem;background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .tp button.play svg{width:1.9rem;height:1.9rem;fill:currentColor;stroke:none}
 .tp button[aria-pressed=true]{color:var(--gold);border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}
 .state{display:inline-flex;align-items:center;gap:.4rem;font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--text2)}
@@ -140,7 +136,7 @@ button.stoprec i{width:1rem;height:1rem;border-radius:3px;background:#1a0503}
 .dlg .tags{display:flex;gap:.35rem;flex-wrap:wrap}
 .dlg .tags button{min-height:2rem;padding:0 .4rem 0 .7rem;border-radius:999px;border-color:var(--gold);color:var(--gold);font-size:var(--fs-sm);gap:.3rem}
 .dlg .plans{display:flex;flex-direction:column;gap:.4rem;max-height:48dvh;overflow:auto}
-button.go{background:var(--accent);border-color:var(--accent);color:#06232d;font-weight:700}
+button.go{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
 .steps{display:flex;gap:.3rem}.steps i{height:4px;flex:1;border-radius:2px;background:var(--border2)}.steps i.on{background:var(--accent)}
 /* settings */
 .settings{flex:1;min-height:0;overflow-y:auto;padding:1rem 1.2rem 2rem}
@@ -172,9 +168,119 @@ button.go{background:var(--accent);border-color:var(--accent);color:#06232d;font
  .cols>.col.l{grid-row:auto}
  html,body{overflow:auto}
 }
+/* ---- Design system v3 on this page: the old names point at v3 tokens, then each part takes its layer ---- */
+:root{--bg2:transparent;--surface:var(--glass-strong);--surface2:var(--raised);--border:var(--glass-edge);--border2:var(--raised-edge);
+--gold:var(--brand-gold);--r-sm:9px;--r-md:14px;--r-lg:18px;
+--fs-xs:.8125rem;--fs-sm:.875rem;--fs-md:.9375rem;--fs-lg:1.0625rem;--fs-xl:1.375rem;--fs-2xl:1.9rem}
+/* recording: the backdrop turns red, the accent warms */
+body.rec{--field-1:rgba(229,72,77,.34);--field-2:rgba(255,106,61,.16);--field-3:rgba(229,72,77,.12);--accent:#ff6a3d;--accent-top:#ff9a7a;--bg:#140a09}
+html{font-size:17px}html,body{height:100%;overflow:hidden}
+body{font:var(--fs-md)/1.4 var(--font-sans);user-select:none}
+.lbl,.state,.pp span,.recband{text-transform:none;letter-spacing:0}
+.lbl{font-size:12px;font-weight:650;color:var(--text3)}
+h1,h2,.big{letter-spacing:-.01em}.clock{letter-spacing:-.02em}
+.scroll,.lines{scrollbar-width:none}
+/* layer 1: the three columns and the settings cards are glass */
+.cols{gap:12px;padding:12px}
+.col,.prev{background:linear-gradient(135deg,var(--sheen),transparent 45%),var(--glass);-webkit-backdrop-filter:blur(var(--blur)) saturate(160%);backdrop-filter:blur(var(--blur)) saturate(160%);
+ border:1px solid var(--glass-edge);box-shadow:var(--lift-2);border-radius:var(--r-panel);padding:12px}
+.cols>.col:not(.l){border:1px solid var(--glass-edge)}
+.prev{padding:16px 18px}
+.card{background:var(--glass-strong);border:1px solid var(--glass-edge);box-shadow:inset 0 1px 0 var(--glass-hi),0 2px 10px var(--shade);border-radius:var(--r-sheet)}
+.settings .card{background:linear-gradient(135deg,var(--sheen),transparent 45%),var(--glass);-webkit-backdrop-filter:blur(var(--blur)) saturate(160%);backdrop-filter:blur(var(--blur)) saturate(160%);box-shadow:var(--lift-2);border-radius:var(--r-panel);padding:16px}
+.foot{border-top:0}
+/* keys: every button is a dished key with a raised rim */
+button{--d1:var(--raised2);--d2:var(--raised);--r1:var(--rim-top);--r2:var(--rim-bottom);
+ border:1.5px solid;border-color:var(--r1) color-mix(in srgb,var(--r1),var(--r2)) var(--r2);
+ background:linear-gradient(160deg,var(--sheen),transparent 50%) padding-box,linear-gradient(180deg,var(--d1),var(--d2)) padding-box;box-shadow:var(--lift-1);
+ border-radius:var(--r-full);font-weight:600;color:var(--text);min-height:var(--tap);padding:0 1.1rem;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;
+ transition:transform var(--dur) var(--ease),box-shadow var(--dur),filter var(--dur)}
+button:hover{filter:brightness(1.06)}
+button:active{transform:translateY(1px);box-shadow:var(--press);background:linear-gradient(160deg,var(--sheen),transparent 50%) padding-box,linear-gradient(180deg,var(--d1),var(--d2)) padding-box}
+button:disabled{opacity:.45;filter:none}
+:focus-visible{outline:0;box-shadow:var(--ring)}
+/* rows: flat until picked, then a key */
+.ses,.rowsec,.dlg .opt{border-radius:var(--r-md);border:1px solid transparent;background:none;box-shadow:none;font-weight:inherit}
+.ses:hover,.rowsec:hover,.dlg .opt:hover{background:var(--hover);filter:none}
+.ses[aria-pressed=true]{border:1px solid;border-color:var(--r1) color-mix(in srgb,var(--r1),var(--r2)) var(--r2);
+ background:linear-gradient(160deg,var(--sheen),transparent 50%) padding-box,linear-gradient(180deg,var(--d1),var(--d2)) padding-box;box-shadow:var(--lift-1)}
+.ses .d{color:var(--text)}.ses[aria-pressed=true] .d{color:var(--accent)}
+.rowsec{box-shadow:inset 3px 0 0 var(--c)}
+.rowsec.song,.scrub.song,.split.song{--c:var(--brand-cyan)}.rowsec.talk,.scrub.talk,.split.talk{--c:var(--brand-gold)}
+.dlg .opt{background:var(--well);box-shadow:var(--sunk)}.dlg .opt.no{background:none;box-shadow:none}
+.split{background:var(--well);border:0;box-shadow:inset 3px 0 0 var(--c),var(--sunk)}
+.split.live{background:var(--glass-strong);box-shadow:inset 3px 0 0 var(--c),inset 0 0 0 1.5px var(--accent)}
+/* quiet buttons */
+.star,.menu button{background:none;border-color:transparent;box-shadow:none}
+.star:hover,.menu button:hover{background:var(--hover);filter:none}
+.star[aria-pressed=true]{color:var(--brand-gold)}
+/* tabs: a sunk track, the chosen one a key with the accent label */
+.parts{background:var(--well);box-shadow:var(--sunk);border-radius:22px;padding:4px;gap:3px}
+.parts button{background:none;border:1.5px solid transparent;box-shadow:none;border-radius:18px;min-height:var(--tap)}
+.parts button[aria-pressed=true]{border-color:var(--r1) color-mix(in srgb,var(--r1),var(--r2)) var(--r2);
+ background:linear-gradient(160deg,var(--sheen),transparent 50%) padding-box,linear-gradient(180deg,var(--d1),var(--d2)) padding-box;box-shadow:var(--lift-1);color:var(--accent)}
+/* wells: search, scrubber, fields, meters, lyric list */
+.search{background:var(--well);box-shadow:var(--sunk);border:1px solid transparent;border-radius:var(--r-full);padding:0 1rem}
+.search:focus-within{border-color:var(--accent);box-shadow:var(--sunk),var(--ring)}
+.scrub{background:var(--well);border:0;border-radius:var(--r-md);box-shadow:inset 3px 0 0 var(--c),var(--sunk)}
+.scrub .fill{background:color-mix(in srgb,var(--c) 30%,transparent)}
+.scrub .head{background:var(--cap-top);box-shadow:none}
+.scrub .head:after{background:linear-gradient(180deg,var(--cap-base),var(--cap-top));box-shadow:var(--cap)}
+.scrub .tm{background:var(--glass-strong);border-radius:var(--r-full);padding:0 .5rem}
+.dlg input{background:var(--well);box-shadow:var(--sunk);border:1px solid transparent;border-radius:var(--r-md)}
+.dlg input:focus{border-color:var(--accent);box-shadow:var(--sunk),var(--ring)}
+.m .bar{background:var(--well);box-shadow:var(--sunk);border-radius:var(--r-sm)}
+.lines div.cur{background:var(--hover);box-shadow:inset 3px 0 0 var(--accent)}
+.lines div[data-line]:hover{background:var(--hover)}
+/* names this page shares with the v3 sheet but uses differently */
+svg.note{display:block;padding:0;background:none;border:0;border-radius:0}
+button.sw{width:auto;height:auto;min-height:var(--tap);border-radius:var(--r-full);position:static}
+button.sw::after{content:none}
+/* the switch is green when on */
+.sw{background:none;border-color:transparent;box-shadow:none;padding:0 .4rem;font-weight:600}
+.sw:hover{filter:none}
+.sw i{width:46px;height:28px;background:var(--well);box-shadow:var(--sunk)}
+.sw i:after{top:3px;left:3px;width:22px;height:22px;border:1.5px solid transparent;background:linear-gradient(180deg,#e8e9ec,#fff) padding-box,linear-gradient(180deg,#fff,#c0c3c9) border-box;
+ box-shadow:inset 0 2px 2px rgba(0,0,0,.14),0 1px 1px rgba(0,0,0,.4),0 2px 5px rgba(0,0,0,.25);transition:transform .22s var(--ease)}
+.sw[aria-pressed=true]{color:var(--text);border-color:transparent}
+.sw[aria-pressed=true] i{background:linear-gradient(180deg,var(--ok),var(--ok-top));box-shadow:var(--glow-ok)}
+.sw[aria-pressed=true] i:after{left:3px;transform:translateX(18px);background:linear-gradient(180deg,#e8e9ec,#fff) padding-box,linear-gradient(180deg,#fff,#c0c3c9) border-box}
+/* labels and state */
+.chip{height:auto;background:var(--well);border:0;box-shadow:none;font-weight:600;color:var(--text2)}
+.chip.a{color:var(--info);background:var(--info-tint)}.chip.g{color:var(--brand-gold);background:color-mix(in srgb,var(--brand-gold) 16%,transparent)}
+.chip.ok{color:var(--ok);background:var(--ok-tint)}.chip.w{color:var(--warn);background:var(--warn-tint)}
+.state{font-size:12.5px;font-weight:600}
+.state i{box-shadow:0 0 0 3px color-mix(in srgb,currentColor 18%,transparent)}.state.on i{box-shadow:0 0 0 3px var(--ok-tint)}
+.state.pz{color:var(--warn)}.state.pz i{background:var(--warn)}
+/* transport */
+.tp button{padding:0}
+.tp button.play,button.go{--d1:color-mix(in srgb,var(--accent) 80%,transparent);--d2:color-mix(in srgb,var(--accent-top) 88%,transparent);--r1:var(--accent-top);--r2:color-mix(in srgb,var(--accent) 76%,#000);
+ color:var(--accent-ink);box-shadow:var(--glow-accent)}
+.tp button[aria-pressed=true]{color:var(--accent);box-shadow:var(--press);background:var(--well);border-color:transparent}
+.keep{color:var(--text2)}
+.keep[aria-pressed=true]{--d1:color-mix(in srgb,var(--hue-gold) 82%,transparent);--d2:color-mix(in srgb,var(--hue-gold-top) 88%,transparent);--r1:var(--hue-gold-top);--r2:color-mix(in srgb,var(--hue-gold) 76%,#000);color:#141105;
+ background:linear-gradient(160deg,var(--sheen),transparent 50%) padding-box,linear-gradient(180deg,var(--d1),var(--d2)) padding-box}
+/* record and stop are red keys */
+button.rec,button.stoprec{--d1:color-mix(in srgb,var(--hue-red) 82%,transparent);--d2:color-mix(in srgb,var(--hue-red-top) 88%,transparent);--r1:var(--hue-red-top);--r2:color-mix(in srgb,var(--hue-red) 76%,#000);color:#fff;font-weight:650}
+button.rec i,button.stoprec i{background:#fff}
+button.stoprec{background:linear-gradient(160deg,var(--sheen),transparent 50%) padding-box,linear-gradient(180deg,var(--d1),var(--d2)) padding-box}
+.recband{background:linear-gradient(180deg,var(--hue-red),var(--hue-red-top));color:#fff;font-weight:650}
+.recband i{background:#fff}
+.clock{color:var(--text)}
+/* floating glass: dialog, menu, toasts */
+.dlg-scrim{background:var(--scrim)}
+.dlg,.menu,.toast{background:linear-gradient(135deg,var(--sheen),transparent 45%),var(--glass-strong);-webkit-backdrop-filter:blur(var(--blur-float)) saturate(170%);backdrop-filter:blur(var(--blur-float)) saturate(170%);
+ border:1px solid var(--glass-edge);box-shadow:var(--lift-3)}
+.dlg{border-radius:var(--r-float);padding:20px}.menu{border-radius:var(--r-sheet)}.menu button{border-radius:var(--r-md)}
+.toast{border-radius:var(--r-full);font-weight:600;padding:.55rem 1rem}
+.dlg .tags button{min-height:2rem;color:var(--brand-gold)}
+.steps i{background:var(--well)}.steps i.on{background:var(--accent)}
+.banner{background:var(--danger-tint);border:1px solid color-mix(in srgb,var(--danger) 25%,transparent);border-radius:var(--r-sheet)}
+.mock{color:#1b1503}
+@media (max-width:1100px){.cols>.col:not(.l){border:1px solid var(--glass-edge)}}
 </style>
 </head>
-<body>
+<body class="backdrop">
 <div id="app"><div id="band"></div><div id="view"></div></div>
 <div id="dlg"></div><div id="menu"></div>
 <div class="toasts" id="toasts"></div>
