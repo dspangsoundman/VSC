@@ -726,7 +726,8 @@ def run_test(what, b):
                 return False, "no ProPresenter address"
             with urllib.request.urlopen(base + "/version", timeout=3) as r:
                 v = json.loads(r.read().decode("utf-8"))
-            return True, "ProPresenter %s on %s" % (v.get("host_description") or v.get("name") or "", v.get("platform") or "")
+            what = v.get("host_description") or "ProPresenter"
+            return True, "answering: %s%s" % (what, " (%s)" % v["name"] if v.get("name") and v["name"] not in what else "")
         if what == "pco":
             c = pco_client()
             if not c:
