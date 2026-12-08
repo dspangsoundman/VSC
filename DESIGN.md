@@ -14,6 +14,7 @@ Rules the engine already keeps, which VSC must not lose:
 - **Never set the device.** Rate and channel count are read at every start. A rate change starts a new segment.
 - **The archive must be a mounted volume**, never a plain folder that happens to sit at the mount point.
 - **Nothing local is deleted until the archive's copy is verified.**
+- **The audio callback must never raise.** An empty read-ahead (after a jump, or a slow read from the NAS) plays silence until the read catches up. In the parent, a slip here once killed the output stream on every jump during playback. If the stream stops by itself anyway, playback stops properly and says so.
 - The recorder runs at low priority with a relaxed buffer (`latency="high"`), because the same Mac may be processing live audio.
 
 ## What the parent has that VSC replaces
