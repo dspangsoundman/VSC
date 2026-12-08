@@ -1,0 +1,48 @@
+# VSC — design
+
+The standalone version of a church's in-house multitrack recorder (the "parent" below). The parent stays as it is; VSC takes its engine and replaces everything site-specific with settings a stranger can fill in.
+
+## What carries over unchanged
+
+| Module | What it does |
+|---|---|
+| `vsc/session.py` | One recording on disk: a mono 24-bit FLAC per channel, 15-minute segments cut at exact sample boundaries, a channel with no signal in a segment gets no file, `session.json` beside them. |
+| `vsc/offload.py` | Copies a finished session to the archive, reads every file back past the OS cache and compares SHA-256, and only then removes the local audio. Writes `checksums.sha256` and `archive.json`. |
+| `vsc/player.py` | Streams a session from the archive back out of the device, channel N on output N, with read-ahead, 48↔96 kHz conversion, loops and regions. |
+
+Rules the engine already keeps, which VSC must not lose:
+- **Never set the device.** Rate and channel count are read at every start. A rate change starts a new segment.
+- **The archive must be a mounted volume**, never a plain folder that happens to sit at the mount point.
+- **Nothing local is deleted until the archive's copy is verified.**
+- The recorder runs at low priority with a relaxed buffer (`latency="high"`), because the same Mac may be processing live audio.
+
+## What the parent has that VSC replaces
+
+| Parent | VSC |
+|---|---|
+| Channel names pushed every 2 minutes from a server that reads them from the console through Mixing Station | **Channel map** set by hand on the setup page (recorded channel → console channel → name), saved as presets. Mixing Station is an optional source of names later. |
+| Fixed offset between console card ports and driver channels | Part of the channel map. |
+| Planning Center plans pushed from a server (who played, song list) | Dropped from the first version. Possible later as an optional Planning Center connection. |
+| ProPresenter address hard-coded | Setting with a Test button. |
+| Auto-stop when ProPresenter shows a presentation named "Walkout" | Setting: the presentation name (blank = stop at the window's end only). |
+| Access allowed only from one subnet | Setting, defaulting to this Mac plus its own subnet. |
+| LaunchAgent and `ctl.sh` driven over SSH from a maintainer machine | An installer that sets up the LaunchAgent; everything else is done from the page. |
+| Archive share and password set up by hand | Setup page: the share's address; the user mounts it once in Finder to save the password in the keychain. |
+
+## Setup page (first run)
+
+1. Audio engine: list of input devices with their channel counts and current rate; pick one and how many channels to record.
+2. Channel map table.
+3. ProPresenter address and port, Test.
+4. Archive.
+5. Schedule: day, start, stop, optional stop-after time and stop presentation.
+
+Settings live in one `config.json` beside the sessions.
+
+## Platform
+
+macOS first (the parent runs on macOS with SoundGrid). macOS gives silence to audio capture started outside the logged-in session, so the recorder must run as a LaunchAgent in the user's session, not as a daemon or over SSH. Packaging as a double-click app comes after the code is separated.
+
+## Repo
+
+LEFC Git `lefc/vsc` (primary, private), push-mirrored to GitHub `dspangsoundman/VSC`. Licence PolyForm Noncommercial 1.0.0.
