@@ -1,6 +1,6 @@
 """Draw the VSC icon (tools/icon.png, 1024 px, and tools/VSC.icns). Needs Pillow.
 
-A dark glass tile, seven tracks as level bars, and a record light.
+A dark glass tile with seven tracks as level bars.
 """
 import os
 from PIL import Image, ImageDraw, ImageFilter
@@ -63,16 +63,6 @@ glow = Image.new("RGBA", (N, N), (255, 120, 50, 0))
 glow.putalpha(bm.filter(ImageFilter.GaussianBlur(16 * S)).point(lambda v: v // 3))
 img.alpha_composite(glow)
 img.paste(bars, (0, 0), bm)
-
-# the record light
-cx, cy, r = 800 * S, 224 * S, 40 * S
-g2 = Image.new("RGBA", (N, N), (229, 72, 77, 0))
-gm = Image.new("L", (N, N), 0)
-ImageDraw.Draw(gm).ellipse((cx - r, cy - r, cx + r, cy + r), fill=255)
-g2.putalpha(gm.filter(ImageFilter.GaussianBlur(18 * S)).point(lambda v: v // 2))
-img.alpha_composite(g2)
-ImageDraw.Draw(img).ellipse((cx - r, cy - r, cx + r, cy + r), fill=(236, 78, 82, 255))
-ImageDraw.Draw(img).ellipse((cx - r * 0.55, cy - r * 0.7, cx + r * 0.1, cy - r * 0.2), fill=(255, 150, 150, 120))
 
 out = img.resize((1024, 1024), Image.LANCZOS)
 out.save(os.path.join(HERE, "icon.png"))
