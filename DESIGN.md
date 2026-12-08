@@ -23,7 +23,7 @@ Rules the engine already keeps, which VSC must not lose:
 |---|---|
 | Channel names pushed every 2 minutes from a server that reads them from the console through Mixing Station | **Channel map** set by hand on the setup page (recorded channel → console channel → name), saved as presets. Mixing Station is an optional source of names later. |
 | Fixed offset between console card ports and driver channels | Part of the channel map. |
-| Planning Center plans pushed from a server (who played, song list) | Dropped from the first version. Possible later as an optional Planning Center connection. |
+| Planning Center plans pushed from a server that holds the church's PCO credentials (who played, song list, linking a recording to its plan) | **Planning Center connection in Settings**: VSC reads PCO directly with the church's own Personal Access Token (an existing one, or one made at api.planningcenteronline.com for VSC), read only, Services scope. Optional: without it, recordings are named by hand. The token is stored on the Mac only (the login keychain, never `config.json`), and Settings shows it as set/not set, never its value. |
 | ProPresenter address hard-coded | Setting with a Test button. |
 | Auto-stop when ProPresenter shows a presentation named "Walkout" | Setting: the presentation name (blank = stop at the window's end only). |
 | Access allowed only from one subnet | Setting, defaulting to this Mac plus its own subnet. |
@@ -35,8 +35,9 @@ Rules the engine already keeps, which VSC must not lose:
 1. Audio engine: list of input devices with their channel counts and current rate; pick one and how many channels to record.
 2. Channel map table.
 3. ProPresenter address and port, Test.
-4. Archive.
-5. Schedule: day, start, stop, optional stop-after time and stop presentation.
+4. Planning Center (optional): Application ID + secret of a Personal Access Token, which service type(s) to follow, Test.
+5. Archive.
+6. Schedule: day, start, stop, optional stop-after time and stop presentation.
 
 Settings live in one `config.json` beside the sessions.
 
