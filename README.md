@@ -26,7 +26,9 @@ To build it (on the Mac, with Python 3.10 or later):
 
     tools/build_mac.sh
 
-The app is written to `dist/VSC.app`. Drag it to Applications. To start it at login, add it in System Settings › General › Login Items.
+The app is written to `dist/VSC.app`. Drag it to Applications.
+
+If you were given a copy of the app instead of building it, macOS blocks it the first time ("Apple could not verify…"), because it is not yet signed with an Apple developer account. Press Done, open System Settings › Privacy & Security, scroll to the line about VSC, press **Open Anyway** and enter the Mac's password. That is needed once. To start it at login, add it in System Settings › General › Login Items.
 
 ## How setup works
 
