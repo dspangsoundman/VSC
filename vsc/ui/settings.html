@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VSC · Setup</title>
+<style>
+:root{--bg:#0b0b0c;--bg2:#131315;--surface:#1a1a1d;--surface2:#212125;--hover:#27272b;
+--text:#ececee;--text2:#8e8e96;--text3:#6e6e76;--accent:#3dbfe8;--gold:#bca944;--border:#28282c;--border2:#36363c;
+--ok:#34d399;--warn:#fbbf24;--danger:#f87171;--r-sm:6px;--r-md:10px;--r-lg:14px;--tap:44px;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{font-size:16px}body{margin:0;background:var(--bg);color:var(--text);font:.9375rem/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+html,body,.scroll{scrollbar-width:thin;scrollbar-color:var(--border2) transparent}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:var(--border2);border-radius:8px}::-webkit-scrollbar-track{background:transparent}
+button{font:inherit;color:inherit;background:var(--surface2);border:1px solid var(--border2);border-radius:var(--r-md);min-height:var(--tap);padding:0 1rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:.4rem}
+button:active{background:var(--hover)}button:disabled{opacity:.4;cursor:default}
+button.pri{background:var(--accent);border-color:var(--accent);color:#06232d;font-weight:650}
+button.del{color:var(--danger);border-color:var(--danger);background:transparent}
+input,select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--border2);border-radius:var(--r-md);min-height:var(--tap);padding:0 .7rem;outline:0;min-width:0}
+input:focus,select:focus{border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main{max-width:58rem;margin:0 auto;padding:1rem 1rem 4rem;display:flex;flex-direction:column;gap:1rem}
+header{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
+h1{margin:0;font-size:1.6rem}h2{margin:0;font-size:1.15rem}
+.grow{flex:1}.sub{color:var(--text2)}.small{font-size:.8125rem}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:1rem;display:flex;flex-direction:column;gap:.7rem}
+.card .n{display:inline-grid;place-items:center;width:1.7rem;height:1.7rem;border-radius:50%;background:var(--surface2);border:1px solid var(--border2);font-weight:700;font-size:.85rem;flex:none}
+.card.done .n{background:var(--ok);border-color:var(--ok);color:#03251a}
+.row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:.25rem;min-width:0}
+.field>span{font-size:.8125rem;color:var(--text2)}
+.msg{font-size:.875rem;min-height:1.2em}.msg.ok{color:var(--ok)}.msg.err{color:var(--danger)}
+.help{color:var(--text2);font-size:.875rem;margin:0}
+.help b{color:var(--text)}
+table{border-collapse:collapse;width:100%}
+th{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--text2);text-align:left;font-weight:600;padding:.3rem .4rem}
+td{padding:.2rem .4rem}td input{width:100%}td.ch{width:4.5rem;color:var(--text2);font-variant-numeric:tabular-nums}
+td.con{width:8rem}
+.maptable{max-height:26rem;overflow:auto;border:1px solid var(--border);border-radius:var(--r-md)}
+.maptable thead th{position:sticky;top:0;background:var(--surface)}
+textarea{font:inherit;font-size:.875rem;color:var(--text);background:var(--bg);border:1px solid var(--border2);border-radius:var(--r-md);padding:.6rem;width:100%;min-height:7rem;outline:0}
+.check{display:flex;gap:.5rem;align-items:center;padding:.35rem .5rem;border-radius:var(--r-sm);background:var(--surface2);cursor:pointer}
+.check input{min-height:0;width:1.1rem;height:1.1rem}
+.win{display:grid;grid-template-columns:7rem 7rem 7rem minmax(8rem,1fr) 7rem auto;gap:.4rem;align-items:end}
+.state{display:inline-flex;align-items:center;gap:.4rem;font-size:.8125rem;color:var(--text2)}
+.state i{width:.6rem;height:.6rem;border-radius:50%;background:var(--text3)}.state.on{color:var(--ok)}.state.on i{background:var(--ok)}
+.confirm{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;padding:.5rem .7rem;border:1px solid var(--danger);border-radius:var(--r-md)}
+#toast{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);background:var(--surface2);border:1px solid var(--border2);border-radius:var(--r-md);padding:.6rem 1rem;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+@media (max-width:700px){.win{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<main id="app">
+<header><h1>VSC setup</h1><span class="grow"></span><button data-go="/">Done: to the recorder</button></header>
+<p class="help">Each part saves on its own. Only the audio device is needed to record; the rest is optional.</p>
+<div id="cards"></div>
+</main>
+<div id="toast"></div>
+<script>
+var S={cfg:null,devices:null,types:null,paste:false,clearPco:false,presetName:''};
+function $(id){return document.getElementById(id);}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function api(m,p,b){return fetch(p,{method:m,headers:b?{'Content-Type':'application/json'}:{},body:b?JSON.stringify(b):undefined})
+  .then(function(r){return r.json().then(function(j){if(!r.ok) throw new Error(j.detail||('HTTP '+r.status));return j;});});}
+function toast(t){var e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(S.tt);S.tt=setTimeout(function(){e.classList.remove('show');},2600);}
+function msg(id,ok,t){var e=$(id);if(!e) return;e.className='msg '+(ok?'ok':'err');e.textContent=t;}
+function val(id){var e=$(id);return e?e.value:'';}
+
+function load(){
+  return api('GET','/api/settings').then(function(c){S.cfg=c;draw();
+    api('GET','/api/devices').then(function(d){S.devices=d.devices;draw();}).catch(function(e){S.devices=[];S.devErr=e.message;draw();});
+    if(c.pco.token_set) api('GET','/api/pco/service_types').then(function(d){S.types=d.service_types;draw();}).catch(function(e){S.types=[];S.typesErr=e.message;draw();});
+  });
+}
+
+function card(n,done,title,body){return '<section class="card'+(done?' done':'')+'"><div class="row"><span class="n">'+n+'</span><h2 class="grow">'+title+'</h2></div>'+body+'</section>';}
+
+function draw(){var c=S.cfg,h='';if(!c) return;
+  /* keep what is being typed: the page is redrawn only after loads and saves */
+  /* 1 audio */
+  var devs=(S.devices||[]).filter(function(d){return d.inputs>0;}),cur=c.device||'';
+  var opts='<option value="">'+(S.devices===null?'Looking for audio devices…':'Choose the device your console’s virtual soundcheck appears as')+'</option>'
+    +devs.map(function(d){var sel=cur&&d.name.toLowerCase().indexOf(cur.toLowerCase())>=0;return '<option value="'+esc(d.name)+'"'+(sel?' selected':'')+'>'+esc(d.name)+' · '+d.inputs+' in / '+d.outputs+' out · '+(d.rate/1000)+' kHz</option>';}).join('');
+  if(cur&&!devs.some(function(d){return d.name.toLowerCase().indexOf(cur.toLowerCase())>=0;})&&S.devices!==null) opts+='<option value="'+esc(cur)+'" selected>'+esc(cur)+' (not connected now)</option>';
+  h+=card(1,!!c.device,'Audio engine',
+    '<p class="help">VSC reads the sample rate from the device and never changes it, so it can’t disturb a program already using the same device.</p>'
+    +'<div class="row"><label class="field grow"><span>Device</span><select id="dev">'+opts+'</select></label>'
+    +'<label class="field" style="width:9rem"><span>Channels to record</span><input id="chs" type="number" min="0" max="512" value="'+(c.channels||0)+'"></label></div>'
+    +'<p class="help small">Channels: 0 records every input the device has. Recording starts at channel 1.</p>'
+    +(S.devErr?'<div class="msg err">'+esc(S.devErr)+'</div>':'')
+    +'<div class="row"><button class="pri" data-save="audio">Save</button><button data-test="device">Test</button><span class="msg" id="m-audio"></span></div>');
+  /* 2 channel map */
+  var n=Math.max(c.channels||0,(c.channel_map||[]).reduce(function(a,r){return Math.max(a,r.ch);},0));
+  var byCh={};(c.channel_map||[]).forEach(function(r){byCh[r.ch]=r;});
+  var rows='';for(var i=1;i<=n;i++){var r=byCh[i]||{};rows+='<tr><td class="ch">VSC '+i+'</td><td class="con"><input data-con="'+i+'" value="'+esc(r.console||'')+'" placeholder="console ch"></td><td><input data-name="'+i+'" value="'+esc(r.name||'')+'" placeholder="name"></td></tr>';}
+  var pre=Object.keys(c.map_presets||{});
+  h+=card(2,(c.channel_map||[]).length>0,'Channel map',
+    '<p class="help">For each recorded channel, the console channel that feeds it and its name, e.g. <b>VSC 1 = channel 24, Kick In</b>. Names are saved into every recording.</p>'
+    +(n?'<div class="maptable"><table><thead><tr><th>Recorded</th><th>Console channel</th><th>Name</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+       :'<div class="sub">Set the number of channels to record (1) first, or paste a map below.</div>')
+    +'<div class="row"><button class="pri" data-save="map">Save map</button><button data-paste>'+(S.paste?'Hide paste':'Paste from a spreadsheet')+'</button><span class="msg" id="m-map"></span></div>'
+    +(S.paste?'<label class="field"><span>One line per channel: recorded channel, console channel, name (tabs or commas between them)</span><textarea id="pastebox" placeholder="1\t24\tKick In"></textarea></label><div class="row"><button data-pasteapply>Use these lines</button></div>':'')
+    +'<div class="row"><label class="field"><span>Presets</span><select id="presel"><option value="">Choose a preset</option>'+pre.map(function(k){return '<option>'+esc(k)+'</option>';}).join('')+'</select></label>'
+    +'<button data-preload>Load</button><button class="del" data-predel>Delete</button>'
+    +'<label class="field"><span>Save the map as</span><input id="prename" placeholder="e.g. Full band" value="'+esc(S.presetName)+'"></label><button data-presave>Save preset</button></div>');
+  /* 3 ProPresenter */
+  h+=card(3,!!c.propresenter,'ProPresenter <span class="sub small">(optional)</span>',
+    '<p class="help">Marks songs and slides in each recording, and can stop a scheduled recording at the end of the service. In ProPresenter: <b>Settings › Network</b>, turn on <b>Enable Network</b>, and note the address and port shown there.</p>'
+    +'<div class="row"><label class="field grow"><span>Address and port</span><input id="pp" placeholder="192.168.1.20:1025" value="'+esc((c.propresenter||'').replace(/^https?:\/\//,''))+'"></label>'
+    +'<label class="field" style="width:12rem"><span>Song library folder</span><input id="songs" value="'+esc(c.song_path_contains||'/Songs/')+'"></label></div>'
+    +'<p class="help small">A presentation whose file path contains the song library folder counts as a song. Leave the address empty to turn ProPresenter off.</p>'
+    +'<div class="row"><button class="pri" data-save="pp">Save</button><button data-test="propresenter">Test</button><span class="msg" id="m-pp"></span></div>');
+  /* 4 Planning Center */
+  var tk=c.pco.token_set,chosen=(c.pco.service_types||[]).map(function(t){return String(t.id);});
+  var tl=S.types===null&&tk?'<div class="sub">Loading service types…</div>':(S.types||[]).map(function(t){return '<label class="check"><input type="checkbox" data-type="'+esc(t.id)+'" data-tname="'+esc(t.name)+'"'+(chosen.indexOf(String(t.id))>=0?' checked':'')+'>'+esc(t.name)+'</label>';}).join('');
+  h+=card(4,tk&&chosen.length>0,'Planning Center <span class="sub small">(optional)</span>',
+    '<p class="help">Links each recording to that day’s plan: the song list and who was on the team. VSC only reads from Planning Center. Make a <b>Personal Access Token</b> at <b>api.planningcenteronline.com</b> (sign in, then Personal Access Tokens), or use one you already have. The secret is kept in this Mac’s keychain and never shown again.</p>'
+    +(tk?'<div class="row"><span class="state on"><i></i>Token saved</span><span class="grow"></span>'
+         +(S.clearPco?'<span class="confirm">Remove the token from this Mac?<button class="del" data-pcoclear="yes">Remove</button><button data-pcoclear="no">Keep</button></span>':'<button class="del" data-pcoclear="ask">Remove token</button>')+'</div>'
+       :'<div class="row"><label class="field grow"><span>Application ID</span><input id="pcoid" autocomplete="off"></label><label class="field grow"><span>Secret</span><input id="pcosec" type="password" autocomplete="off"></label><button class="pri" data-pcosave>Connect</button></div>')
+    +(tk?'<div class="field"><span>Service types to follow (the first one ticked is the main service for the day)</span><div class="row">'+(tl||'<span class="sub">'+esc(S.typesErr||'No service types found')+'</span>')+'</div></div>'
+         +'<div class="row"><button class="pri" data-save="pco">Save service types</button><button data-test="pco">Test</button><span class="msg" id="m-pco"></span></div>':'<span class="msg" id="m-pco"></span>'));
+  /* 5 archive */
+  h+=card(5,!!c.archive_path,'Archive <span class="sub small">(optional)</span>',
+    '<p class="help">Where finished recordings go: a NAS share or a large disk. Each recording is copied, checked file by file, and only then removed from this Mac. For a NAS share, connect to it once in Finder (Go › Connect to Server) and tick <b>Remember this password in my keychain</b>, so VSC can reconnect after a restart.</p>'
+    +'<div class="row"><label class="field grow"><span>Folder (the mounted share)</span><input id="apath" placeholder="/Volumes/Recordings" value="'+esc(c.archive_path||'')+'"></label>'
+    +'<label class="field grow"><span>Share address, to reconnect it</span><input id="aurl" placeholder="smb://user@nas/Recordings" value="'+esc(c.archive_url||'')+'"></label>'
+    +'<label class="field" style="width:9rem"><span>Size cap (GB, 0 = none)</span><input id="acap" type="number" min="0" value="'+(c.archive_cap_gb||0)+'"></label></div>'
+    +'<div class="row"><button class="pri" data-save="archive">Save</button><button data-test="archive">Test</button><span class="msg" id="m-archive"></span></div>');
+  /* 6 schedule */
+  var au=c.auto||{},ws=au.windows||[];
+  var DAYS=['sun','mon','tue','wed','thu','fri','sat'],DN={sun:'Sunday',mon:'Monday',tue:'Tuesday',wed:'Wednesday',thu:'Thursday',fri:'Friday',sat:'Saturday'};
+  h+=card(6,!!(au.enabled&&ws.length),'Schedule <span class="sub small">(optional)</span>',
+    '<p class="help">Record automatically at service times. A scheduled recording can also stop early when ProPresenter shows a given presentation (for example your walk-out slide) after a given time.</p>'
+    +'<div class="row"><label class="check"><input type="checkbox" id="auton"'+(au.enabled?' checked':'')+'>Record automatically</label></div>'
+    +ws.map(function(w,i){return '<div class="win" data-win="'+i+'"><label class="field"><span>Day</span><select data-w="day">'+DAYS.map(function(d){return '<option value="'+d+'"'+(w.day===d?' selected':'')+'>'+DN[d]+'</option>';}).join('')+'</select></label>'
+      +'<label class="field"><span>Start</span><input type="time" data-w="start" value="'+esc(w.start)+'"></label><label class="field"><span>Stop</span><input type="time" data-w="stop" value="'+esc(w.stop)+'"></label>'
+      +'<label class="field"><span>Or stop on presentation</span><input data-w="stop_on" value="'+esc(w.stop_on||'')+'" placeholder="optional"></label><label class="field"><span>…after</span><input type="time" data-w="stop_after" value="'+esc(w.stop_after||'')+'"></label>'
+      +'<button class="del" data-wdel="'+i+'">Remove</button></div>';}).join('')
+    +'<div class="row"><button data-wadd>Add a time</button><button class="pri" data-save="auto">Save schedule</button><span class="msg" id="m-auto"></span></div>');
+  $('cards').innerHTML=h;
+}
+
+function readMap(){var out=[];document.querySelectorAll('[data-con]').forEach(function(e){var ch=+e.getAttribute('data-con'),nm=document.querySelector('[data-name="'+ch+'"]');
+  out.push({ch:ch,console:e.value,name:nm?nm.value:''});});return out;}
+function readWins(){var out=[];document.querySelectorAll('[data-win]').forEach(function(r){var w={};r.querySelectorAll('[data-w]').forEach(function(e){w[e.getAttribute('data-w')]=e.value;});
+  if(!w.stop_on) delete w.stop_on;if(!w.stop_after) delete w.stop_after;out.push(w);});return out;}
+function save(id,body){return api('POST','/api/settings',body).then(function(c){S.cfg=c;draw();msg('m-'+id,true,'Saved');toast('Saved');}).catch(function(e){msg('m-'+id,false,e.message);});}
+
+document.addEventListener('click',function(ev){var T=ev.target,b;
+  if((b=T.closest('[data-go]'))){location.href=b.getAttribute('data-go');return;}
+  if((b=T.closest('[data-save]'))){var w=b.getAttribute('data-save');
+    if(w==='audio') return save('audio',{device:val('dev'),channels:+val('chs')||0});
+    if(w==='map') return save('map',{channel_map:readMap()});
+    if(w==='pp') return save('pp',{propresenter:val('pp'),song_path_contains:val('songs')});
+    if(w==='archive') return save('archive',{archive_path:val('apath'),archive_url:val('aurl'),archive_cap_gb:+val('acap')||0});
+    if(w==='pco'){var t=[];document.querySelectorAll('[data-type]').forEach(function(e){if(e.checked) t.push({id:e.getAttribute('data-type'),name:e.getAttribute('data-tname')});});return save('pco',{pco:{service_types:t}});}
+    if(w==='auto') return api('POST','/api/auto',{enabled:$('auton').checked,windows:readWins()}).then(function(){return api('GET','/api/settings');}).then(function(c){S.cfg=c;draw();msg('m-auto',true,'Saved');toast('Saved');}).catch(function(e){msg('m-auto',false,e.message);});
+  }
+  if((b=T.closest('[data-test]'))){var what=b.getAttribute('data-test'),id={device:'audio',propresenter:'pp',pco:'pco',archive:'archive'}[what];
+    msg('m-'+id,true,'Testing…');var body={what:what};if(what==='propresenter'&&val('pp')) body.value=val('pp');
+    return api('POST','/api/test',body).then(function(r){msg('m-'+id,r.ok,r.detail);}).catch(function(e){msg('m-'+id,false,e.message);});}
+  if(T.closest('[data-paste]')){S.paste=!S.paste;return draw();}
+  if(T.closest('[data-pasteapply]')){var rows=[];val('pastebox').split(/\r?\n/).forEach(function(l){var p=l.split(/\t|,/).map(function(x){return x.trim();});if(p[0]&&/^\d+$/.test(p[0])) rows.push({ch:+p[0],console:p[1]||'',name:p[2]||''});});
+    if(!rows.length){msg('m-map',false,'No lines starting with a channel number');return;}
+    S.cfg.channel_map=rows;S.paste=false;draw();msg('m-map',true,rows.length+' rows ready: press Save map');return;}
+  if(T.closest('[data-presave]')){var nm=val('prename').trim();if(!nm){msg('m-map',false,'Give the preset a name');return;}
+    var p=Object.assign({},S.cfg.map_presets||{});p[nm]=readMap();S.presetName='';return save('map',{map_presets:p});}
+  if(T.closest('[data-preload]')){var k=val('presel');if(!k) return;S.cfg.channel_map=(S.cfg.map_presets||{})[k]||[];draw();msg('m-map',true,'Loaded "'+k+'": press Save map to use it');return;}
+  if(T.closest('[data-predel]')){var k2=val('presel');if(!k2) return;var p2=Object.assign({},S.cfg.map_presets||{});delete p2[k2];return save('map',{map_presets:p2});}
+  if((b=T.closest('[data-pcoclear]'))){var a=b.getAttribute('data-pcoclear');if(a==='ask'){S.clearPco=true;return draw();}S.clearPco=false;
+    if(a==='no') return draw();return api('POST','/api/pco/token',{clear:true}).then(function(){S.types=null;return load();}).then(function(){toast('Token removed');});}
+  if(T.closest('[data-pcosave]')){msg('m-pco',true,'Checking with Planning Center…');
+    return api('POST','/api/pco/token',{app_id:val('pcoid'),secret:val('pcosec')}).then(function(r){toast(r.detail||'Connected');S.types=null;return load();}).catch(function(e){msg('m-pco',false,e.message);});}
+  if(T.closest('[data-wadd]')){var ws=readWins();ws.push({day:'sun',start:'08:00',stop:'12:30'});S.cfg.auto=Object.assign({},S.cfg.auto,{windows:ws});return draw();}
+  if((b=T.closest('[data-wdel]'))){var ws2=readWins();ws2.splice(+b.getAttribute('data-wdel'),1);S.cfg.auto=Object.assign({},S.cfg.auto,{windows:ws2});return draw();}
+});
+document.addEventListener('change',function(ev){if(ev.target.id==='chs'){S.cfg.channel_map=readMap();S.cfg.channels=+ev.target.value||0;var cur=document.activeElement&&document.activeElement.id;draw();}});
+load().catch(function(e){$('cards').innerHTML='<div class="card msg err">'+esc(e.message)+'</div>';});
+</script>
+</body>
+</html>

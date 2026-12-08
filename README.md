@@ -4,7 +4,7 @@ Records every channel of your console's virtual soundcheck to disk during a serv
 
 Free for churches and other non-commercial use. Nobody may sell it or make money from it (see [License](#license)).
 
-**Status: early.** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The standalone setup (below) is being built. Not yet ready to install.
+**Status: early.** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The recorder service and the setup page are built and are being tested. Not yet packaged for installing.
 
 ## What you need
 
