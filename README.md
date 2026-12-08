@@ -4,7 +4,7 @@ Records every channel of your console's virtual soundcheck to disk during a serv
 
 Free for churches and other non-commercial use. Nobody may sell it or make money from it (see [License](#license)).
 
-**Status: early.** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The recorder, the setup page and the Mac app are built and are being tested. There is no download yet: for now you build the app yourself (below).
+**Status: early (0.1.0).** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The Mac app has been tested at that church: recording, playback, offload to a NAS and Planning Center. It has not yet run anywhere else, so expect rough edges and please report them.
 
 ## What you need
 
@@ -22,13 +22,15 @@ VSC is an ordinary Mac program. Open **VSC** and its page opens in your web brow
 - The first time you record, macOS asks to let VSC use the microphone. Allow it: that is how macOS describes every audio input.
 - VSC keeps the Mac awake while it is open.
 
-To build it (on the Mac, with Python 3.10 or later):
+**Download:** get `VSC-…-mac-apple-silicon.zip` from the [Releases](https://github.com/dspangsoundman/VSC/releases) page, unzip it and drag VSC to Applications. It runs on Macs with an Apple chip (M1 or later), macOS 12 or later. The first time, macOS blocks it; see "Open Anyway" below.
+
+Or build it yourself (on the Mac, with Python 3.10 or later; this is the way for an Intel Mac):
 
     tools/build_mac.sh
 
 The app is written to `dist/VSC.app`. Drag it to Applications.
 
-If you were given a copy of the app instead of building it, macOS blocks it the first time ("Apple could not verify…"), because it is not yet signed with an Apple developer account. Press Done, open System Settings › Privacy & Security, scroll to the line about VSC, press **Open Anyway** and enter the Mac's password. That is needed once. To start it at login, add it in System Settings › General › Login Items.
+If you downloaded the app instead of building it, macOS blocks it the first time ("Apple could not verify…"), because it is not yet signed with an Apple developer account. Press Done, open System Settings › Privacy & Security, scroll to the line about VSC, press **Open Anyway** and enter the Mac's password. That is needed once. To start it at login, add it in System Settings › General › Login Items.
 
 ## How setup works
 
