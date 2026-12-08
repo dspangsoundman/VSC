@@ -4,7 +4,7 @@ Records every channel of your console's virtual soundcheck to disk during a serv
 
 Free for churches and other non-commercial use. Nobody may sell it or make money from it (see [License](#license)).
 
-**Status: early.** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The recorder service and the setup page are built and are being tested. Not yet packaged for installing.
+**Status: early.** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The recorder, the setup page and the Mac app are built and are being tested. There is no download yet: for now you build the app yourself (below).
 
 ## What you need
 
@@ -13,7 +13,22 @@ Free for churches and other non-commercial use. Nobody may sell it or make money
 - Optional: a Planning Center Services account, to link each recording to its plan.
 - Optional: ProPresenter 7.9 or later with its Network API turned on, to mark songs and slides in each recording and to stop recording at the end of the service.
 
-## How setup will work
+## The Mac app
+
+VSC is an ordinary Mac program. Open **VSC** and its page opens in your web browser; a **VSC** item appears in the menu bar and shows when it is recording or playing.
+
+- **Open the page again:** click VSC in the Dock, or VSC › Open VSC in the menu bar. Other computers on your network can open the same page at this Mac's address.
+- **Quit:** VSC › Quit VSC, or right-click the Dock icon. If a recording is running VSC stops it and closes its files first.
+- The first time you record, macOS asks to let VSC use the microphone. Allow it: that is how macOS describes every audio input.
+- VSC keeps the Mac awake while it is open.
+
+To build it (on the Mac, with Python 3.10 or later):
+
+    tools/build_mac.sh
+
+The app is written to `dist/VSC.app`. Drag it to Applications. To start it at login, add it in System Settings › General › Login Items.
+
+## How setup works
 
 1. **Audio engine.** Pick the audio device and how many channels to record. VSC reads the sample rate from the device and never changes it, so it can't disturb a system already running on it.
 2. **Channel map.** For each recorded channel, the console channel that feeds it and its name ("VSC 1 = channel 24, Kick In"). Save maps as presets.

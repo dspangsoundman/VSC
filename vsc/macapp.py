@@ -1,0 +1,127 @@
+"""VSC as a Mac program: a Dock icon and a menu bar item around the recorder service.
+
+Open the app to start VSC; its page opens in the web browser. Click the Dock icon or
+"Open VSC" in the menu bar to bring the page back. Quit from either place: a recording
+in progress is closed properly first (after asking).
+"""
+import os
+import threading
+import webbrowser
+
+import rumps
+
+from vsc import service as S
+
+boot = {"error": None}
+
+
+def url():
+    host = S.cfg.get("bind") or "127.0.0.1"
+    if host in ("0.0.0.0", "::", ""):
+        host = "127.0.0.1"
+    return "http://%s:%s/" % (host, S.cfg.get("port"))
+
+
+def run_service():
+    try:
+        S.main()
+    except Exception as e:          # most often: the port is taken (VSC is already open)
+        boot["error"] = str(e)
+
+
+def clock(sec):
+    sec = int(sec or 0)
+    return "%d:%02d:%02d" % (sec // 3600, sec // 60 % 60, sec % 60) if sec >= 3600 else "%d:%02d" % (sec // 60, sec % 60)
+
+
+class VSCApp(rumps.App):
+    def __init__(self):
+        super().__init__("VSC", quit_button=None)
+        self.status = rumps.MenuItem("Starting…")
+        self.menu = [rumps.MenuItem("Open VSC", callback=self.open_page), None, self.status, None,
+                     rumps.MenuItem("Quit VSC", callback=self.quit_app)]
+        self.told = False
+        self.thread = threading.Thread(target=run_service, daemon=True)
+        self.thread.start()
+        shut_down.thread = self.thread
+        rumps.events.before_quit.register(shut_down)
+        self.timer = rumps.Timer(self.tick, 1)
+        self.timer.start()
+        self.opened = bool(os.environ.get("VSC_NO_OPEN"))
+
+    def open_page(self, _=None):
+        webbrowser.open(url())
+
+    def tick(self, _):
+        if boot["error"] and not self.told:
+            self.told = True
+            rumps.alert("VSC could not start", "%s\n\nIf VSC is already open, use that one." % boot["error"])
+            rumps.quit_application()
+            return
+        if not self.thread.is_alive():
+            return
+        state = S.st.get("state")
+        if state == "recording":
+            self.title = "● VSC"
+            self.status.title = "Recording  %s" % clock(S.state().get("seconds"))
+        elif S.pl.get("state") == "playing":
+            self.title = "▶ VSC"
+            self.status.title = "Playing"
+        else:
+            self.title = "VSC"
+            self.status.title = "Ready"
+        if not self.opened and S.cfg.get("port"):
+            self.opened = True
+            self.open_page()
+
+    def quit_app(self, _=None):
+        if S.st.get("state") == "recording":
+            if rumps.alert("VSC is recording", "Quitting stops the recording and closes its files.",
+                           ok="Stop and quit", cancel="Keep recording") != 1:
+                return
+        rumps.quit_application()
+
+
+def shut_down():
+    """Runs on every way out (menu, Dock, Cmd-Q, log-out): the service closes its files first."""
+    S.stop.set()
+    t = getattr(shut_down, "thread", None)
+    if t:
+        t.join(20)
+
+
+def _dock_click():
+    """A click on the Dock icon opens the page, like reopening a window."""
+    try:
+        import objc
+        from rumps import rumps as R
+
+        def applicationShouldHandleReopen_hasVisibleWindows_(self, app, visible):
+            webbrowser.open(url())
+            return False
+
+        objc.classAddMethods(R.NSApp, [applicationShouldHandleReopen_hasVisibleWindows_])
+    except Exception:
+        pass
+
+
+def _stay_awake():
+    """Keep macOS from napping the app or sleeping the Mac while VSC is open."""
+    try:
+        from Foundation import NSProcessInfo
+        opts = 0x00FFFFFF | (1 << 20)       # user initiated + no idle system sleep
+        return NSProcessInfo.processInfo().beginActivityWithOptions_reason_(opts, "VSC records in the background")
+    except Exception:
+        return None
+
+
+def main():
+    S.load_cfg()
+    keep = _stay_awake()
+    _dock_click()
+    VSCApp().run()
+    return keep
+
+
+if __name__ == "__main__":
+    main()

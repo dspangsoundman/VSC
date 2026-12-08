@@ -43,7 +43,7 @@ Settings live in one `config.json` beside the sessions.
 
 ## Platform
 
-macOS first (the parent runs on macOS with SoundGrid). macOS gives silence to audio capture started outside the logged-in session, so the recorder must run as a LaunchAgent in the user's session, not as a daemon or over SSH. Packaging as a double-click app comes after the code is separated.
+macOS first (the parent runs on macOS with SoundGrid). macOS gives silence to audio capture started outside the logged-in session, so the recorder must run as a LaunchAgent in the user's session, not as a daemon or over SSH. The Mac app (`vsc/macapp.py`, built by `tools/build_mac.sh` with PyInstaller from `VSC.spec`) is that session process: a Dock icon and a menu bar item (rumps) around the same service, which runs in a thread. Every way out (menu, Dock, Cmd-Q, log-out, SIGTERM) goes through one hook that stops the service so recordings close properly. The build is ad-hoc signed: a downloaded copy will be stopped by Gatekeeper until it is signed with an Apple Developer ID and notarized. `python -m vsc.service` still runs the service alone.
 
 ## Repo
 

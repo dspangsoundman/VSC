@@ -29,6 +29,7 @@ import queue
 import re
 import shutil
 import signal
+import socketserver
 import threading
 import time
 import urllib.request
@@ -1547,13 +1548,24 @@ class H(BaseHTTPRequestHandler):
         self._send(404, {"detail": "not found"})
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self):
+        # The stock version looks up this Mac's network name between bind and listen. Inside the
+        # Mac app that lookup can hang, which leaves the page unreachable; nothing needs the name.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def main():
     os.makedirs(ROOT, exist_ok=True)
     load_cfg()
-    signal.signal(signal.SIGTERM, lambda *a: stop.set())
-    signal.signal(signal.SIGINT, lambda *a: stop.set())
+    if threading.current_thread() is threading.main_thread():   # the Mac app runs this in a thread
+        signal.signal(signal.SIGTERM, lambda *a: stop.set())
+        signal.signal(signal.SIGINT, lambda *a: stop.set())
     log("run_start", pid=os.getpid(), device=cfg["device"])
-    srv = ThreadingHTTPServer((cfg["bind"], int(cfg["port"])), H)
+    srv = Server((cfg["bind"], int(cfg["port"])), H)
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     threading.Thread(target=offload_thread, daemon=True).start()
