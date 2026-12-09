@@ -1,0 +1,168 @@
+"""The dLive reader against a pretend MixRack. Nothing here touches a network beyond 127.0.0.1."""
+import os
+import socket
+import threading
+import time
+
+import pytest
+
+from vsc import dlive as D
+
+IDENT = b"TLDDMC64Stagebox V2.12 - Rev. 94091\0"
+
+
+def table(pairs):
+    t = bytearray(b"\x14\x00\x00" * 256)
+    for port, inp in pairs:
+        t[3 * (inp - 1):3 * inp] = b"\x26" + (port - 1).to_bytes(2, "big")
+        o = 3 * (128 + port - 1)
+        t[o:o + 3] = b"\x28" + (inp - 1).to_bytes(2, "big")
+    return bytes(t)
+
+
+def dump(params):
+    u = lambda n: n.to_bytes(4, "big")
+    vals = b"".join(params[k] for k in sorted(params))
+    ents = b"".join(u(k) + u(1) for k in sorted(params))
+    runs = b"".join(u(len(params[k])) + u(1) for k in sorted(params))
+    return u(len(vals) + 4) + vals + u(len(params)) + ents + u(len(params)) + runs
+
+
+class Rack:
+    """Answers like a MixRack. mode: ok | silent | junk | old."""
+
+    def __init__(self, mode="ok", tbl=None):
+        self.mode, self.tbl, self.got = mode, tbl or table([(75, 1), (76, 2), (121, 53)]), bytearray()
+        self.srv = socket.socket()
+        self.srv.bind(("127.0.0.1", 0))
+        self.srv.listen(1)
+        self.port = self.srv.getsockname()[1]
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self):
+        c, _ = self.srv.accept()
+        c.settimeout(3)
+        buf = b""
+        try:
+            while True:
+                d = c.recv(65536)
+                if not d:
+                    return
+                self.got += d
+                buf += d
+                frames, buf = D.parse(buf)
+                for kind, obj, frm, param, data in frames:
+                    if self.mode == "silent":
+                        continue
+                    if self.mode == "junk":
+                        c.sendall(b"\x00\x01\x02")
+                        continue
+                    if kind == "E" and data[:2] == b"\x01\x03":
+                        c.sendall(D.e_frame(b"\x02\x03\xc8\x82") + D.e_frame(b"\x05\x03"))
+                    elif kind in ("F0", "F1") and obj == 0 and param == 4:
+                        oid = {b"DR Box Identification\0": 7, b"Channel Mapper\0": 0x55}[data]
+                        c.sendall(D.f1(6, frm, 0, 2, oid.to_bytes(4, "big")))
+                    elif obj == 7 and param == 0x100:
+                        c.sendall(D.f1(6, frm, 7, 2, IDENT.replace(b"V2.12", b"V1.97") if self.mode == "old" else IDENT))
+                    elif obj == 0x55 and param == 0x17:
+                        c.sendall(D.f1(6, 0x53, 0x55, 0x1b, dump({0x1004: b"\0" * 128, 0x1005: self.tbl})))
+        except OSError:
+            pass
+        finally:
+            c.close()
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("VSC_HOME", str(tmp_path))
+    D._last["t"] = 0.0
+    return tmp_path
+
+
+def test_frames_match_the_consoles_own_app():
+    # byte for byte what Mixing Station sent a dLive on V2.12 (its handles, its UDP port)
+    assert (D.e_frame(b"\x01\x03\xd7\x01") + D.e_frame(b"\x04\x03\xd7\x01")).hex() == "e000040103d701e7e000040403d701e7"
+    assert D.f0(1, 0, 0x64, 4, b"DR Box Identification\0").hex() == \
+        "f000010000006400040016445220426f78204964656e74696669636174696f6e00f7"
+    assert D.f1(0, 7, 0x64, 0x100).hex() == "f1000000000007000000640000010000000000f8"
+    assert D.f1(1, 0, 0xb26, 4, b"Channel Mapper\0").hex() == \
+        "f100010000000000000b26000000040000000f4368616e6e656c204d617070657200f8"
+    # "send me your state", as the console maker's editor asked the Channel Mapper (its 125 bytes, then 7 short ones)
+    frm, param, data = D.dump_request()[0]
+    assert D.f1(1, 0x55, frm, param, data).hex() == (
+        "f1000100000055ffffffff0000001700000069"
+        "000000000053010000100000001000000000a700ff000010e7000010e70000000e00ff000010f7000010f70000004000ff"
+        "00001167000011670000000100ff00001169000011690000000f00ff00001179000011790000001800ff"
+        "00001197000011970000000900ff" "f8")
+    assert [(f, p, d.hex()) for f, p, d in D.dump_request()[1:]] == [
+        (0x53, 0x18, "000000" + x) for x in ("a7", "0e", "40", "01", "0f", "18", "09")]
+
+
+def test_reads_the_patch_and_sends_only_the_plan(home):
+    r = Rack()
+    out = D.read_vsc_patch("127.0.0.1", port=r.port)
+    assert out["map"] == [{"port": 75, "input": 1}, {"port": 76, "input": 2}, {"port": 121, "input": 53}]
+    assert "V2.12" in out["ident"] and out["notes"] == []
+    time.sleep(0.3)
+    sent, _ = D.parse(bytes(r.got))
+    want = [f for _, b in D.plan() for f in D.parse(b)[0]]
+    assert [(f[0], f[1], f[2], f[3]) for f in sent] == [(f[0], f[1], f[2], f[3]) for f in want]
+    assert [f[4] for f in sent[2:]] == [f[4] for f in want[2:]]       # all but the hello's UDP port
+    assert D.latch() is None and os.path.isfile(out["log"])
+
+
+def test_silence_stops_and_latches(home):
+    r = Rack("silent")
+    with pytest.raises(D.Failed) as e:
+        D.read_vsc_patch("127.0.0.1", port=r.port, timeout=0.5)
+    assert e.value.sent and D.latch()
+    assert len(D.parse(bytes(r.got))[0]) == 2                         # the hello and nothing after it
+    D._last["t"] = 0.0
+    with pytest.raises(D.Failed, match="last attempt failed"):
+        D.read_vsc_patch("127.0.0.1", port=r.port)
+    D.clear_latch()
+    assert D.latch() is None
+
+
+def test_nonsense_from_the_rack_stops_and_latches(home):
+    r = Rack("junk")
+    with pytest.raises(D.Failed, match="does not understand"):
+        D.read_vsc_patch("127.0.0.1", port=r.port, timeout=0.5)
+    assert D.latch() and len(D.parse(bytes(r.got))[0]) == 2
+
+
+def test_other_firmware_is_not_read(home):
+    r = Rack("old")
+    with pytest.raises(D.Failed, match="only checked on firmware"):
+        D.read_vsc_patch("127.0.0.1", port=r.port)
+    time.sleep(0.3)
+    names = [f[4] for f in D.parse(bytes(r.got))[0]]
+    assert b"Channel Mapper\0" not in names and names[-1] == b"BYE"
+    assert D.latch() is None                                          # a clean stop, not a failure
+
+
+def test_unreachable_sends_nothing_and_does_not_latch(home):
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    with pytest.raises(D.Failed, match="Nothing was sent"):
+        D.read_vsc_patch("127.0.0.1", port=port, timeout=0.5)
+    assert D.latch() is None
+
+
+def test_attempts_are_spaced(home):
+    r = Rack()
+    D.read_vsc_patch("127.0.0.1", port=r.port)
+    with pytest.raises(D.Failed, match="wait"):
+        D.read_vsc_patch("127.0.0.1", port=r.port)
+
+
+def test_decode():
+    rows, notes = D.decode_vsc(table([(1, 5), (2, 6)]))
+    assert rows == [{"port": 1, "input": 5}, {"port": 2, "input": 6}] and not notes
+    bad = bytearray(table([(1, 5)]))
+    bad[3 * 128:3 * 129] = b"\x28\x00\x09"
+    assert D.decode_vsc(bytes(bad))[1]
+    with pytest.raises(ValueError):
+        D.decode_vsc(b"\x00" * 10)
