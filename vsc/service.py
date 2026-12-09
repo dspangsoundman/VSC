@@ -29,6 +29,7 @@ import queue
 import re
 import shutil
 import signal
+import socket
 import socketserver
 import threading
 import time
@@ -55,6 +56,7 @@ DEFAULTS = {
     "segment_min": 15,
     "silent_db": -60.0,        # a channel that never passes this in a segment is "no input"
     "min_free_gb": 8.0,        # stop recording before the disk is full
+    "control": {"enabled": False, "port": 8772},   # plain-text TCP commands, for Bitfocus Companion and the like
     "allow_delete": True,      # the page may delete a recording (after asking); off = nobody can from the page
     "port": 8770,
     "bind": "0.0.0.0",
@@ -716,9 +718,10 @@ def pco_thread():
 def settings_view():
     out = {k: cfg.get(k) for k in ("device", "channels", "channel_map", "map_presets", "dlive", "archive_path", "archive_url",
                                    "archive_cap_gb", "auto", "propresenter", "song_path_contains", "port", "silent_db",
-                                   "segment_min", "min_free_gb", "exclusive_with", "allow_delete")}
+                                   "segment_min", "min_free_gb", "exclusive_with", "allow_delete", "control")}
     out["pco"] = dict(cfg.get("pco") or {}, token_set=pco_ready())     # never the token itself
     out["dlive"] = dict(out.get("dlive") or {"host": "", "first_port": 0}, hold=dlive.latch())
+    out["control"] = dict(out.get("control") or {}, error=ctl["error"], clients=len(ctl["clients"]))
     out["home"] = HOME
     return out
 
@@ -820,6 +823,12 @@ def settings_update(b):
         if "dlive" in b:
             d = b["dlive"] or {}
             up["dlive"] = {"host": dlive_host(d.get("host")), "first_port": max(0, min(512, int(d.get("first_port") or 0)))}
+        if "control" in b:
+            c = b["control"] or {}
+            n = int(c.get("port") or 8772)
+            if not 1024 <= n <= 65535 or n == int(cfg["port"]):
+                raise ValueError("the control port must be 1024 to 65535 and not the page's own port")
+            up["control"] = {"enabled": bool(c.get("enabled")), "port": n}
         if "allow_delete" in b:
             up["allow_delete"] = bool(b["allow_delete"])
         if "exclusive_with" in b:
@@ -832,6 +841,8 @@ def settings_update(b):
     cfg.update(up)
     save_cfg(up)
     log("settings", keys=sorted(up))
+    if "control" in up:
+        control_apply()
     if "pco" in up:
         pco_wake.set()
     return True, "saved"
@@ -1004,6 +1015,201 @@ def session_meta(sid):
         except (ValueError, OSError):
             pass
     return None
+
+
+# ---- remote control: plain text over TCP -------------------------------------------------
+# One command per line; every answer is one line: the status, or "ERR why". The status is also
+# sent once a second, so a Companion button can show it ($(vsc:tcp_response)).
+ctl = {"srv": None, "error": None, "clients": [], "port": None, "thread": None}
+CTL_HELP = "record [name] | stop | pause | resume | pause_toggle | record_toggle | note <text> | play_stop | status"
+
+
+def control_status():
+    def hms(x):
+        x = int(x)
+        return "%d:%02d:%02d" % (x // 3600, x // 60 % 60, x % 60)
+    ses = rec["session"]
+    if st["state"] == "recording":
+        return "%s %s" % ("PAUSED" if st["paused"] else "RECORDING", hms(ses.seconds() if ses else 0))
+    if st["state"] == "closing":
+        return "SAVING"
+    if pl["state"] != "stopped":
+        return "PLAYING"
+    return "READY"
+
+
+def control_do(line):
+    """Run one command line. The answer line."""
+    cmd, _, arg = line.strip().partition(" ")
+    cmd, arg = cmd.lower(), arg.strip()
+    if cmd in ("", "status"):
+        return control_status()
+    if cmd == "help":
+        return CTL_HELP
+    if cmd == "record_toggle":
+        cmd = "stop" if st["state"] == "recording" else "record"
+    if cmd == "pause_toggle":
+        cmd = "resume" if st["paused"] else "pause"
+    if cmd == "record":
+        ok, msg = start_recording(arg[:80])
+    elif cmd == "stop":
+        ok, msg = stop_recording(by_hand=True)
+    elif cmd in ("pause", "resume"):
+        ok, msg = pause_recording(cmd == "pause")
+    elif cmd == "note":
+        ok, msg = add_note(arg)
+    elif cmd == "play_stop":
+        ok, msg = play_stop() if pl["state"] != "stopped" else (True, "")
+    else:
+        return "ERR unknown command (%s)" % CTL_HELP
+    log("control", cmd=cmd, ok=bool(ok))
+    return control_status() if ok else "ERR %s" % msg
+
+
+def control_client(conn, addr):
+    wlock = threading.Lock()
+
+    def send(text):
+        with wlock:
+            conn.sendall((text + "\n").encode("utf-8", "replace"))
+    ctl["clients"].append(conn)
+    try:
+        ip = ipaddress.ip_address(addr[0])
+        if not any(ip in ipaddress.ip_network(n) for n in cfg["allow"]):
+            return
+        conn.settimeout(1.0)
+        buf = b""
+        while not stop.is_set() and ctl["srv"] is not None and conn in ctl["clients"]:
+            try:
+                data = conn.recv(1024)
+                if not data:
+                    return
+                buf += data
+                if len(buf) > 4096:
+                    return
+                while b"\n" in buf or b"\r" in buf:
+                    i = min(x for x in (buf.find(b"\n"), buf.find(b"\r")) if x >= 0)
+                    line, buf = buf[:i].decode("utf-8", "replace"), buf[i + 1:]
+                    if line.strip():
+                        send(control_do(line))
+            except socket.timeout:
+                send(control_status())              # once a second, so a display never goes stale
+    except OSError:
+        pass
+    finally:
+        if conn in ctl["clients"]:
+            ctl["clients"].remove(conn)
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+
+def control_apply():
+    """Start, stop or move the control port to match Setup."""
+    c = cfg.get("control") or {}
+    old, ctl["srv"] = ctl.get("thread"), None
+    if old is not None:
+        old.join(2.0)                      # its accept loop closes the old port
+    for x in list(ctl["clients"]):
+        try:
+            x.close()
+        except OSError:
+            pass
+    ctl.update(error=None, port=None)
+    if not c.get("enabled"):
+        return
+    try:
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind((cfg["bind"], int(c["port"])))
+        srv.listen(8)
+        srv.settimeout(0.3)
+    except OSError as e:
+        ctl["error"] = "port %s could not be opened: %s" % (c.get("port"), e)
+        log("error", where="control", msg=str(e))
+        return
+    ctl.update(srv=srv, port=int(c["port"]))
+
+    def accept():
+        while ctl["srv"] is srv and not stop.is_set():
+            try:
+                conn, addr = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if len(ctl["clients"]) >= 16:
+                conn.close()
+                continue
+            threading.Thread(target=control_client, args=(conn, addr), daemon=True).start()
+        try:
+            srv.close()
+        except OSError:
+            pass
+    ctl["thread"] = threading.Thread(target=accept, daemon=True)
+    ctl["thread"].start()
+
+
+def companion_page(host):
+    """A ready-made Bitfocus Companion page (5.x page export) wired to this VSC's control port."""
+    import copy
+    import secrets
+    import string
+    with open(os.path.join(UI, "companion_template.json")) as f:
+        T = json.load(f)
+    alph = string.ascii_letters + string.digits + "_-"
+
+    def nid():
+        return "".join(secrets.choice(alph) for _ in range(21))
+
+    def v(x):
+        return {"value": x, "isExpression": False}
+    conn = nid()
+
+    def send(cmd):
+        return {"id": nid(), "definitionId": "send", "connectionId": conn, "type": "action",
+                "options": {"id_send": v(cmd), "id_end": v("\n")}}
+
+    def button(text, color, down=(), hold=(), size=100):
+        b = copy.deepcopy(T["button"])
+        for layer in b["style"]["layers"]:
+            if layer["type"] == "text":
+                layer["text"] = v(text)
+                layer["fontsize"] = v(size)
+            elif layer["type"] == "box":
+                layer["color"] = v(color)
+        sets = b["steps"]["0"]["action_sets"]
+        sets["down"] = list(down)
+        if hold:
+            sets["1000"] = list(hold)
+            b["steps"]["0"]["options"]["runWhileHeld"] = [1000]
+        b["options"]["notes"] = "VSC remote control"
+        return b
+    red, grey, amber, green, blue, dark = 0x9a1f1f, 0x3a3a3a, 0x8a5b00, 0x1f6b3a, 0x1f4e8c, 0x202020
+    grid = {
+        (0, 1): button("VSC\n$(vsc:tcp_response)", dark, size=60),
+        (0, 2): button("RECORD", red, [send("record")]),
+        (0, 3): button("PAUSE", amber, [send("pause")]),
+        (0, 4): button("RESUME", green, [send("resume")]),
+        (0, 5): button("HOLD 1 s\nSTOP +\nSAVE", grey, hold=[send("stop")], size=60),
+        (1, 1): button("NOTES", dark),
+        (1, 2): button("Note:\ncheck\nthis", blue, [send("note Check this")], size=60),
+        (1, 3): button("Note:\ngood\ntake", blue, [send("note Good take")], size=60),
+        (1, 4): button("Note:\nproblem", blue, [send("note Problem here")], size=60),
+        (1, 5): button("Stop\nplayback", grey, [send("play_stop")], size=60),
+    }
+    controls = {}
+    for (r, c), b in grid.items():
+        controls.setdefault(str(r), {})[str(c)] = b
+    port = int((cfg.get("control") or {}).get("port") or 8772)
+    inst = {"moduleInstanceType": "connection", "moduleId": "generic-tcp-udp", "moduleVersionId": "2.1.3",
+            "updatePolicy": "stable", "sortOrder": 0, "label": "vsc", "isFirstInit": False,
+            "config": {"host": host, "port": str(port), "prot": "tcp", "saveresponse": True, "convertresponse": "string"},
+            "lastUpgradeIndex": -1, "enabled": True}
+    return {**T["meta"], "page": {"id": nid(), "name": "VSC", "controls": controls, "gridSize": T["gridSize"]},
+            "instances": {conn: inst}, "connectionCollections": [], "oldPageNumber": 1,
+            "imageLibrary": [], "imageLibraryCollections": []}
 
 
 def delete_session(sid):
@@ -1762,6 +1968,15 @@ class H(BaseHTTPRequestHandler):
         if not self._allowed():
             return
         p = self.path.split("?")[0]
+        if p == "/companion/vsc.companionconfig":
+            b = json.dumps(companion_page(self.connection.getsockname()[0]), indent=1).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Disposition", 'attachment; filename="vsc.companionconfig"')
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
         if p == "/api/meters":
             return self._send(200, meters())
         if p in ("/", "/index.html", "/settings", "/meters"):
@@ -1952,6 +2167,7 @@ def main():
     threading.Thread(target=offload_thread, daemon=True).start()
     threading.Thread(target=pp_thread, daemon=True).start()
     threading.Thread(target=pco_thread, daemon=True).start()
+    control_apply()
     n = 0
     while not stop.is_set():
         time.sleep(0.25)

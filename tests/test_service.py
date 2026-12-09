@@ -493,3 +493,49 @@ def test_delete_session(tmp_path, monkeypatch):
     monkeypatch.setitem(R.st, "state", "idle")
     assert R.delete_session("a1")[0]
     assert not (arch / "a1").exists() and not (tmp_path / "local" / "a1").exists() and (tmp_path / "local" / "k1").exists()
+
+
+def test_remote_control_port_and_companion_page(tmp_path, monkeypatch):
+    import socket, time
+    monkeypatch.setattr(R, "log", lambda *a, **k: None)
+    calls = []
+    monkeypatch.setattr(R, "start_recording", lambda name="": (calls.append(("record", name)), R.st.update(state="recording"))[0] or (True, "x"))
+    monkeypatch.setattr(R, "stop_recording", lambda by_hand=False: (calls.append(("stop", by_hand)), R.st.update(state="idle"))[0] or (True, "x"))
+    monkeypatch.setattr(R, "pause_recording", lambda on: (calls.append(("pause", on)), R.st.update(paused=on))[0] or (True, "x"))
+    monkeypatch.setattr(R, "add_note", lambda t: (calls.append(("note", t)), (True, {}))[1])
+    monkeypatch.setitem(R.st, "state", "idle"); monkeypatch.setitem(R.st, "paused", False)
+    monkeypatch.setitem(R.pl, "state", "stopped")
+    monkeypatch.setitem(R.rec, "session", None)
+    assert R.control_do("status") == "READY"
+    assert R.control_do("Record Sunday AM") == "RECORDING 0:00:00" and calls[-1] == ("record", "Sunday AM")
+    assert R.control_do("pause_toggle").startswith("PAUSED") and R.control_do("pause_toggle").startswith("RECORDING")
+    assert R.control_do("note  Check this ").startswith("RECORDING") and calls[-1] == ("note", "Check this")
+    assert R.control_do("record_toggle") == "READY" and calls[-1] == ("stop", True)
+    assert R.control_do("format c:").startswith("ERR")
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+    monkeypatch.setitem(R.cfg, "bind", "127.0.0.1")
+    monkeypatch.setitem(R.cfg, "control", {"enabled": True, "port": port})
+    R.control_apply()
+    assert R.ctl["error"] is None
+    c = socket.create_connection(("127.0.0.1", port), timeout=3)
+    c.sendall(b"status\r\n")
+    assert c.recv(100) == b"READY\n"
+    assert c.recv(100) == b"READY\n"                      # pushed again within about a second
+    monkeypatch.setitem(R.cfg, "control", {"enabled": False, "port": port})
+    R.control_apply()                                     # switched off: the port closes
+    time.sleep(1.3)
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+        assert False, "still listening"
+    except OSError:
+        pass
+    c.close()
+    page = R.companion_page("192.168.1.50")
+    inst = list(page["instances"].values())[0]
+    assert inst["moduleId"] == "generic-tcp-udp" and inst["config"]["host"] == "192.168.1.50" and inst["config"]["port"] == str(port)
+    cid = list(page["instances"])[0]
+    acts = [a for row in page["page"]["controls"].values() for b in row.values() for k in b["steps"]["0"]["action_sets"].values() for a in k]
+    assert {a["options"]["id_send"]["value"] for a in acts} >= {"record", "pause", "resume", "stop", "play_stop"}
+    assert all(a["connectionId"] == cid and a["definitionId"] == "send" for a in acts)
+    stopb = page["page"]["controls"]["0"]["5"]["steps"]["0"]
+    assert stopb["action_sets"]["down"] == [] and stopb["options"]["runWhileHeld"] == [1000]

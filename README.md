@@ -59,6 +59,25 @@ If you downloaded the app instead of building it, macOS blocks it the first time
 - **Notes.** Type a note and press Enter at any moment. It is saved with the point in the recording where you typed it, and when you play the recording back the notes are listed: click one to jump there.
 - **Quitting.** If you quit VSC while it is recording (menu bar, Dock or Cmd-Q) it asks first.
 
+## Remote control (Bitfocus Companion)
+
+VSC can take plain text commands over TCP, so a button box such as Bitfocus Companion can run it. Turn on **Accept remote control** in Setup (it is off by default; the port is 8772 unless you change it).
+
+- **Ready-made page:** with remote control on, Setup offers **Download the Companion page**. In Companion 5 use Import / Export › Import, choose the file and import the page onto an empty page. It adds a Generic TCP/UDP connection named `vsc` pointed at your VSC, and buttons for Record, Pause, Resume, Stop and save (hold for one second, so a stray press cannot end a recording), three ready notes, Stop playback, and a display of VSC's status.
+- **Building your own, or an older Companion:** add a Generic TCP/UDP connection to the Mac's address and the control port, with "Save TCP Response" on and converted to a string. Each button sends one command ending in a line feed:
+
+| Command | What it does |
+|---|---|
+| `record` or `record Sunday AM` | Start a recording, with an optional name |
+| `stop` | Stop and save the recording |
+| `pause`, `resume`, `pause_toggle` | Pause or carry on |
+| `record_toggle` | Start if idle, stop and save if recording |
+| `note Check the kick` | Add a note at this moment |
+| `play_stop` | Stop playback |
+| `status` | Ask for the status |
+
+VSC answers every command with its status (`READY`, `RECORDING 0:12:03`, `PAUSED 0:12:03`, `PLAYING`, `SAVING`) or `ERR` and the reason, and sends the status again every second, so `$(vsc:tcp_response)` on a button always shows it. There is no password: anyone on your network who can reach the port can send commands, which is why it is off until you turn it on.
+
 ## Deleting a recording
 
 Right-click a recording in the list and choose Delete; VSC asks before it deletes, and removes it from the Mac and from the folder where recordings are kept. A recording marked Keep cannot be deleted. To make sure nobody deletes anything by accident, turn off **Allow deleting recordings from the page** in Setup.

@@ -143,6 +143,17 @@ function draw(){var c=S.cfg,h='';if(!c) return;
       +'<label class="fld"><span>Or stop on presentation</span><input class="inp" data-w="stop_on" value="'+esc(w.stop_on||'')+'" placeholder="optional"></label><label class="fld"><span>…after</span><input class="inp" type="time" data-w="stop_after" value="'+esc(w.stop_after||'')+'"></label>'
       +'<button class="btn btn-danger" data-wdel="'+i+'">Remove</button></div>';}).join('')
     +'<div class="row"><button class="btn" data-wadd>Add a time</button><button class="btn btn-primary" data-save="auto">Save schedule</button><span class="msg" id="m-auto"></span></div>');
+  /* 10 remote control */
+  var rc=c.control||{};
+  h+='<section class="glass card"><div class="row c"><span class="tile" data-hue="violet"><svg class="i" viewBox="0 0 20 20"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg></span><h2 class="grow">Remote control <span class="sub small">(Companion, optional)</span></h2>'+(rc.enabled&&!rc.error?'<span class="st ok"><span class="dot"></span>On · '+(rc.clients||0)+' connected</span>':'')+'</div>'
+    +'<p class="hint">Lets a button box such as Bitfocus Companion start, pause and stop recordings and add notes, by plain text commands over TCP. Anyone on your network who can reach this port can send them, so leave it off if you do not use it.</p>'
+    +'<button class="swr" id="rcon" data-sw role="switch" aria-checked="'+(!!rc.enabled)+'"><span class="sw"></span><span class="t"><b>Accept remote control</b><small>Commands, one per line: record [name] · stop · pause · resume · pause_toggle · record_toggle · note &lt;text&gt; · play_stop · status. VSC answers with its status and repeats it every second.</small></span></button>'
+    +'<div class="row"><label class="fld" style="width:9rem"><span>Control port</span><input class="inp" id="rcport" type="number" min="1024" max="65535" value="'+(rc.port||8772)+'"></label>'
+    +'<button class="btn btn-primary" data-save="control">Save</button>'
+    +(rc.enabled?'<a class="btn" href="/companion/vsc.companionconfig" download>Download the Companion page</a>':'')+'</div>'
+    +(rc.error?'<div class="note err"><div>'+esc(rc.error)+'</div></div>':'')
+    +(rc.enabled?'<p class="hint">The Companion page is for Companion 5: in Companion choose <b>Import / Export › Import</b>, pick the downloaded file and import the page onto an empty page. It adds a connection named <b>vsc</b> (Generic TCP/UDP) pointed at <b>'+esc(location.hostname)+':'+(rc.port||8772)+'</b>, and buttons for Record, Pause, Resume, Stop (hold for one second), three notes and a status display.</p>':'')
+    +'<span class="msg" id="m-control"></span></section>';
   /* 9 deleting */
   h+='<section class="glass card"><div class="row c"><span class="tile" data-hue="red"><svg class="i" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10"/></svg></span><h2 class="grow">Deleting recordings</h2></div>'
     +'<button class="swr" id="delon" data-sw data-autosave="delete" role="switch" aria-checked="'+(!!c.allow_delete)+'"><span class="sw"></span><span class="t"><b>Allow deleting recordings from the page</b><small>On: right-click a recording in the list and choose Delete; it asks before deleting. Off: nobody can delete a recording from the page, so it cannot happen by accident. Recordings marked Keep can never be deleted.</small></span></button>'
@@ -183,6 +194,7 @@ document.addEventListener('click',function(ev){var T=ev.target,b;
   if((b=T.closest('[data-save]'))){var w=b.getAttribute('data-save');
     if(w==='audio') return save('audio',{device:val('dev'),channels:+val('chs')||0,silent_db:val('sildb')===''?-60:+val('sildb')});
     if(w==='map') return save('map',{channel_map:readMap()});
+    if(w==='control') return save('control',{control:{enabled:$('rcon').getAttribute('aria-checked')==='true',port:+val('rcport')||8772}});
     if(w==='port'){var pn=+val('port')||0,was=S.cfg.port;return save('port',{port:pn}).then(function(){if(S.cfg.port!==was){S.portSaved=true;draw();}});}
     if(w==='dlive') return save('dlive',{dlive:{host:val('dlhost'),first_port:(S.cfg.dlive||{}).first_port||0}});
     if(w==='pp') return save('pp',{propresenter:val('pp'),song_path_contains:val('songs')});
