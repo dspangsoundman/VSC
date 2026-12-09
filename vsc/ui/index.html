@@ -34,6 +34,7 @@ h1{font-size:var(--fs-2xl);margin:0;line-height:1.15}h2{font-size:var(--fs-xl);m
 .bar{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;min-width:0}
 .big{font-size:2.5rem;font-weight:700;line-height:1.05;overflow-wrap:anywhere}
 .foot{border-top:1px solid var(--border);padding-top:.5rem}
+.foot{display:flex;flex-direction:column;gap:.5rem}.foot .rec{width:100%}.foot .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem}.foot .three button{padding-left:.3rem;padding-right:.3rem;min-width:0}
 .list{display:flex;flex-direction:column;gap:.4rem;flex:1;min-height:0}
 /* search + sessions */
 .search{display:flex;align-items:center;gap:.5rem;background:var(--surface);border:1px solid var(--border2);border-radius:var(--r-md);min-height:var(--tap);padding:0 .8rem;flex:none}
@@ -428,7 +429,7 @@ function render(){
 }
 function skeleton(v){
   if(v==='browse') return '<div class="cols"><div class="col l"><label class="search">'+IC.search+'<input id="q" placeholder="Search people, positions, tags, dates" autocomplete="off" value="'+esc(S.q)+'" aria-label="Search sessions"></label>'
-    +'<div id="hits" class="list"></div><div class="bar foot"><button class="rec grow" data-rec><i></i>Record</button><button id="setbtn" data-meters title="Meters and status">Meters</button><button data-cal>Calendar</button><button data-setup>Setup</button></div></div>'
+    +'<div id="hits" class="list"></div><div class="foot"><button class="rec" data-rec><i></i>Record</button><div class="three"><button id="setbtn" data-meters>Meters</button><button data-cal>Calendar</button><button data-setup>Setup</button></div></div></div>'
     +'<div class="col" id="mid"></div><div class="prev" id="prev"></div></div>';
   return '<div class="cols"><div class="col l scroll" id="rmeta"></div><div class="col" id="rmid"></div><div class="prev" id="rright"></div></div>';
 }
@@ -537,7 +538,7 @@ function drawRec(){
     :'<div class="bar"><button class="stoprec" data-stop><i></i>Stop recording</button>'
       +(st.paused?'<button class="rec" data-pause="resume"><i></i>Resume recording</button>':'<button data-pause="pause">Pause</button>')
       +'<span class="sub" style="flex:1;min-width:10rem">'+(st.paused?'Paused: nothing is being recorded. Resume carries on in the same recording, with the gap left out.':ruleTxt)+'</span></div>';
-  put('rright','<div class="bar"><div class="grow"><div class="lbl">Recording time'+(st.paused?' · paused':'')+'</div><div class="clock"'+(st.paused?' style="opacity:.55"':'')+'>'+mmss(T)+'</div></div><button data-meters>Meters and status</button></div>'
+  put('rright','<div class="bar"><div class="grow"><div class="lbl">Recording time'+(st.paused?' · paused':'')+'</div><div class="clock"'+(st.paused?' style="opacity:.55"':'')+'>'+mmss(T)+'</div></div><button data-meters>Meters</button></div>'
     +'<div><div class="lbl">'+(r.split===false?'Recording':'On screen in ProPresenter now')+'</div><div class="big">'+esc(r.split===false?(r.label||'Recording'):(r.now||(pp.ok?'Nothing':'ProPresenter is not answering')))+'</div></div>'
     +'<div class="sub num">'+(r.live_channels||0)+' of '+(st.channels||0)+' channels have signal · '+khz(st.rate)+(st.free_gb!=null?' · '+Math.round(st.free_gb)+' GB free on this Mac':'')+(st.overflows?' · <span class="errline">'+st.overflows+' dropped blocks</span>':'')+'</div>'
     +(st.error?'<div class="errline">'+esc(st.error)+'</div>':'')+'<span class="grow"></span>'+rs);

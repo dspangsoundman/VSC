@@ -86,7 +86,7 @@ Right-click a recording in the list and choose Delete; VSC asks before it delete
 
 The **Meters** page shows a live level meter for every input, with its recorded channel number, the console channel that feeds it and its name, without recording anything. Use it for line checks and to confirm patching. VSC listens to the device only while the page is open. A line on each meter marks the silence threshold (Setup › Audio engine): a channel that stays below it during a recording is treated as having no input and is not kept. If a dLive MixRack is set in Setup, the page also has **Pull live VSC patch from dLive** (experimental), which replaces the channel map with what the console has now.
 
-The page is called **Meters and status**, and it is the one place for levels, also during a recording. The meters size themselves to fit the screen; turn off **Fit to screen** to set the size yourself with the slider (remembered on that device). Under the meters are the status cards: automatic recording, the archive and the recorder. Automatic recording is switched on and off in Setup, under Schedule.
+The **Meters** page is the one place for levels, also during a recording. The meters size themselves to fit the screen; turn off **Fit to screen** to set the size yourself with the slider (remembered on that device). Under the meters are the status cards: automatic recording, the archive and the recorder. Automatic recording is switched on and off in Setup, under Schedule.
 
 ## Calendar
 
