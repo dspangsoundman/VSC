@@ -2,7 +2,7 @@
 
 Open the app to start VSC; its page opens in the web browser. Click the Dock icon or
 "Open VSC" in the menu bar to bring the page back. Quit from either place: a recording
-in progress is closed properly first (after asking).
+in progress is closed properly first, and every way of quitting asks before it stops one.
 """
 import os
 import threading
@@ -62,7 +62,10 @@ class VSCApp(rumps.App):
         if not self.thread or not self.thread.is_alive():
             return
         state = S.st.get("state")
-        if state == "recording":
+        if state == "recording" and S.st.get("paused"):
+            self.title = "❙❙ VSC"
+            self.status.title = "Paused  %s" % clock(S.state().get("seconds"))
+        elif state == "recording":
             self.title = "● VSC"
             self.status.title = "Recording  %s" % clock(S.state().get("seconds"))
         elif S.pl.get("state") == "playing":
@@ -98,11 +101,7 @@ class VSCApp(rumps.App):
         return True
 
     def quit_app(self, _=None):
-        if S.st.get("state") == "recording":
-            if rumps.alert("VSC is recording", "Quitting stops the recording and closes its files.",
-                           ok="Stop and quit", cancel="Keep recording") != 1:
-                return
-        rumps.quit_application()
+        rumps.quit_application()          # asks first while recording: see _ask_before_quit
 
 
 def shut_down():
@@ -128,6 +127,26 @@ def _dock_click():
         pass
 
 
+def _ask_before_quit():
+    """Every way of quitting (menu bar, Dock, Cmd-Q, log-out) asks first while a recording is running."""
+    try:
+        import objc
+        from rumps import rumps as R
+
+        def applicationShouldTerminate_(self, app):
+            if S.st.get("state") == "recording":
+                paused = S.st.get("paused")
+                if rumps.alert("VSC is recording" if not paused else "VSC has a paused recording",
+                               "Are you sure you want to quit? Quitting stops the recording and closes its files. It cannot be continued afterwards.",
+                               ok="Stop and quit", cancel="Keep recording") != 1:
+                    return 0              # NSTerminateCancel
+            return 1                      # NSTerminateNow
+
+        objc.classAddMethods(R.NSApp, [applicationShouldTerminate_])
+    except Exception:
+        pass
+
+
 def _stay_awake():
     """Keep macOS from napping the app or sleeping the Mac while VSC is open."""
     try:
@@ -142,6 +161,7 @@ def main():
     S.load_cfg()
     keep = _stay_awake()
     _dock_click()
+    _ask_before_quit()
     VSCApp().run()
     return keep
 

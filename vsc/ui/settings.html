@@ -143,6 +143,10 @@ function draw(){var c=S.cfg,h='';if(!c) return;
       +'<label class="fld"><span>Or stop on presentation</span><input class="inp" data-w="stop_on" value="'+esc(w.stop_on||'')+'" placeholder="optional"></label><label class="fld"><span>…after</span><input class="inp" type="time" data-w="stop_after" value="'+esc(w.stop_after||'')+'"></label>'
       +'<button class="btn btn-danger" data-wdel="'+i+'">Remove</button></div>';}).join('')
     +'<div class="row"><button class="btn" data-wadd>Add a time</button><button class="btn btn-primary" data-save="auto">Save schedule</button><span class="msg" id="m-auto"></span></div>');
+  /* 9 deleting */
+  h+='<section class="glass card"><div class="row c"><span class="tile" data-hue="red"><svg class="i" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10"/></svg></span><h2 class="grow">Deleting recordings</h2></div>'
+    +'<button class="swr" id="delon" data-sw data-autosave="delete" role="switch" aria-checked="'+(!!c.allow_delete)+'"><span class="sw"></span><span class="t"><b>Allow deleting recordings from the page</b><small>On: right-click a recording in the list and choose Delete; it asks before deleting. Off: nobody can delete a recording from the page, so it cannot happen by accident. Recordings marked Keep can never be deleted.</small></span></button>'
+    +'<span class="msg" id="m-delete"></span></section>';
   /* 8 page address */
   var ic8=ICON["8"];
   h+='<section class="glass card"><div class="row c"><span class="tile" data-hue="'+ic8[0]+'"><svg class="i" viewBox="0 0 20 20">'+ic8[1]+'</svg></span><h2 class="grow">This page’s address <span class="sub small">(advanced)</span></h2></div>'
@@ -189,7 +193,8 @@ document.addEventListener('click',function(ev){var T=ev.target,b;
   if((b=T.closest('[data-test]'))){var what=b.getAttribute('data-test'),id={device:'audio',propresenter:'pp',pco:'pco',archive:'archive'}[what];
     msg('m-'+id,true,'Testing…');var body={what:what};if(what==='propresenter'&&val('pp')) body.value=val('pp');
     return api('POST','/api/test',body).then(function(r){msg('m-'+id,r.ok,r.detail);}).catch(function(e){msg('m-'+id,false,e.message);});}
-  if((b=T.closest('[data-sw]'))){b.setAttribute('aria-checked',b.getAttribute('aria-checked')!=='true');return;}
+  if((b=T.closest('[data-sw]'))){b.setAttribute('aria-checked',b.getAttribute('aria-checked')!=='true');
+    if(b.getAttribute('data-autosave')==='delete') save('delete',{allow_delete:b.getAttribute('aria-checked')==='true'});return;}
   if((b=T.closest('.chip[data-type]'))){b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');return;}
   if(T.closest('[data-paste]')){S.paste=!S.paste;return draw();}
   if(T.closest('[data-pasteapply]')){var rows=[];val('pastebox').split(/\r?\n/).forEach(function(l){var p=l.split(/\t|,/).map(function(x){return x.trim();});if(p[0]&&/^\d+$/.test(p[0])) rows.push({ch:+p[0],console:p[1]||'',name:p[2]||''});});

@@ -62,3 +62,11 @@ First live reads: 2026-12-09, dLive on V2.12, patch then patch + names, 7–8 ms
 ## Where recordings are kept
 
 Recording always goes to `sessions/` in VSC's own folder. The optional "kept" folder (`archive_path`) may be on the same Mac, an external drive or a NAS share; offload copies, verifies, then removes the recorded copy. Choosing the folder in Setup (typed, or `POST /api/pick_folder`, which opens Finder's chooser through `osascript` and only answers a browser on the same computer) writes a marker file `.vsc-archive` into it. `archive_ready()` refuses a folder without the marker unless it is a mount point (then it marks it), so a plain folder left where an unplugged drive used to be is never filled.
+
+## Pause, notes, meters, delete (0.3.1)
+
+- **Pause:** `POST /api/record {"action": "pause" | "resume"}`. The stream keeps running; the writer drops blocks captured between the two moments (by capture time), closes the open segment at the pause and starts a new one at the resume. `session.json` gets `pauses: [{"at": seconds into the audio, "from", "to"}]`. Slide and note times are seconds into the audio (clock time minus time paused), so they line up with the files, which have no gap.
+- **Notes:** `POST /api/note {"text"}` appends to `notes.jsonl` in the session (`t` = seconds into the audio). Returned in the state while recording and in `/api/catalog/<id>`; offloaded with the session.
+- **Meters:** `GET /api/meters` (page `/meters`). While idle, asking opens an input-only stream with the recording's settings and closes it 5 s after the last ask; a recording or playback closes it first. While recording, levels come from the recording's stream.
+- **Delete:** `POST /api/delete {"session"}`, only when `allow_delete` is on, never a kept, recording or playing session; removes the session from the Mac and the kept folder.
+- **Quit:** the Mac app answers `applicationShouldTerminate` and asks while a recording is running.

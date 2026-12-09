@@ -86,7 +86,25 @@ class Session:
             shutil.rmtree(os.path.join(self.dir, seg["dir"]), ignore_errors=True)
         self._save()
 
+    def pause(self, t):
+        """Stop writing for a while: the open segment is closed, the next write starts a new one.
+        The pause is noted with where it falls in the audio."""
+        self._close_segment()
+        self.meta.setdefault("pauses", []).append({"at": round(self.seconds(), 3), "from": round(t, 4), "to": None})
+        self._save()
+
+    def resume(self, t):
+        for p in self.meta.get("pauses") or []:
+            if p["to"] is None:
+                p["to"] = round(t, 4)
+        self._save()
+
+    def paused_s(self, now=None):
+        """Clock time spent paused so far (an open pause counts up to `now`)."""
+        return sum((p["to"] if p["to"] is not None else (now or time.time())) - p["from"] for p in self.meta.get("pauses") or [])
+
     def close(self, t=None):
+        self.resume(t if t is not None else time.time())
         self._close_segment()
         self.meta.update(state="closed", ended=round(t if t is not None else time.time(), 4))
         self._save()

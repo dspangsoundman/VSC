@@ -419,3 +419,77 @@ def test_meters_and_dlive_apply(tmp_path, monkeypatch):
     assert code == 200 and body["applied"] == 2
     assert saved["channel_map"] == [{"ch": 1, "console": "1", "name": "Kick In"}, {"ch": 3, "console": "9", "name": "Keys L"}]
     R.mon["blocks"].clear()
+
+
+def test_pause_resume_and_notes(tmp_path, monkeypatch):
+    import queue, threading, time
+    monkeypatch.setattr(R, "ROOT", str(tmp_path))
+    monkeypatch.setattr(R, "log", lambda *a, **k: None)
+    monkeypatch.setattr(R, "free_gb", lambda: 100.0)
+    monkeypatch.setattr(R, "close_stream", lambda: None)
+    monkeypatch.setitem(R.cfg, "archive_path", None)
+    rate = 48000.0
+    ses = Session(str(tmp_path), "p1", segment_min=15, silent_db=-90.0)
+    R.rec.update(session=ses, q=queue.Queue(), stopping=False, frames=0, off=time.time(), last_block=time.time(),
+                 pause_at=None, resume_at=0.0, pause_done=True, remark=False, auto_key=None)
+    R.st.update(state="recording", session="p1", rate=rate, channels=2, paused=False, paused_since=None, error=None)
+    th = threading.Thread(target=R.writer, daemon=True)
+    R.rec["thread"] = th
+    th.start()
+    feeding = [True]
+
+    def feed():                                  # the device never stops: 0.05 s blocks in real time
+        f0, blk = 0, np.full((2400, 2), 0.5, dtype=np.float32)
+        while feeding[0]:
+            R.rec["last_block"] = time.time()
+            R.rec["q"].put((f0, blk.copy()))
+            f0 += 2400
+            time.sleep(0.05)
+    ft = threading.Thread(target=feed, daemon=True)
+    ft.start()
+    time.sleep(1.0)
+    assert R.add_note("  kick   sounds thin ")[1]["text"] == "kick sounds thin"
+    assert R.pause_recording(True)[0] and not R.pause_recording(True)[0]
+    time.sleep(1.5)                              # dead space
+    a = ses.seconds()
+    ok, n2 = R.add_note("during the pause")
+    assert ok and abs(n2["t"] - a) < 0.3         # a note while paused sits at the pause point
+    assert R.pause_recording(False)[0] and R.rec["remark"]
+    time.sleep(1.0)
+    ok, n3 = R.add_note("after")
+    feeding[0] = False
+    ft.join()
+    R.rec["stopping"] = True
+    th.join(10)
+    m = ses.meta
+    assert m["state"] == "closed" and len(m["segments"]) == 2 and len(m["pauses"]) == 1
+    total = sum(x["seconds"] for x in m["segments"])
+    assert 1.6 < total < 2.6, total              # about 2 s of audio, not the 3.5 s that passed
+    assert abs(m["pauses"][0]["at"] - m["segments"][0]["seconds"]) < 0.01
+    assert 1.3 < m["pauses"][0]["to"] - m["pauses"][0]["from"] < 1.9
+    assert a - 0.3 < n3["t"] - 1.0 < a + 0.4     # the note after the pause is on the audio's clock
+    assert [n["text"] for n in R.notes_get("p1")] == ["kick sounds thin", "during the pause", "after"]
+    assert not R.st["paused"] and R.st["state"] == "idle"
+
+
+def test_delete_session(tmp_path, monkeypatch):
+    monkeypatch.setattr(R, "ROOT", str(tmp_path / "local"))
+    monkeypatch.setattr(R, "log", lambda *a, **k: None)
+    arch = tmp_path / "arch"
+    monkeypatch.setitem(R.cfg, "archive_path", str(arch))
+    for root in (tmp_path / "local", arch):
+        for sid in ("a1", "k1"):
+            (root / sid).mkdir(parents=True)
+            (root / sid / "session.json").write_text("{}")
+    (arch / "k1" / "keep.json").write_text("{}")
+    monkeypatch.setitem(R.cfg, "allow_delete", False)
+    assert R.delete_session("a1") == (False, "deleting is turned off in Setup") and (arch / "a1").exists()
+    monkeypatch.setitem(R.cfg, "allow_delete", True)
+    for bad in ("", "..", "../x", "nope", ".hidden"):
+        assert not R.delete_session(bad)[0]
+    assert not R.delete_session("k1")[0] and (arch / "k1").exists()         # kept: never
+    monkeypatch.setitem(R.st, "session", "a1"); monkeypatch.setitem(R.st, "state", "recording")
+    assert not R.delete_session("a1")[0]
+    monkeypatch.setitem(R.st, "state", "idle")
+    assert R.delete_session("a1")[0]
+    assert not (arch / "a1").exists() and not (tmp_path / "local" / "a1").exists() and (tmp_path / "local" / "k1").exists()

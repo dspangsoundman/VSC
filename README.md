@@ -4,7 +4,7 @@ Records every channel of your console's virtual soundcheck to disk during a serv
 
 Free for churches and other non-commercial use. Nobody may sell it or make money from it (see [License](#license)).
 
-**Status: early (0.3.0).** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The Mac app has been tested at that church: recording, playback, offload to a NAS and Planning Center. It has not yet run anywhere else, so expect rough edges and please report them.
+**Status: early (0.3.1).** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The Mac app has been tested at that church: recording, playback, offload to a NAS and Planning Center. It has not yet run anywhere else, so expect rough edges and please report them.
 
 ![The sessions list, a service split into its songs, and playback](docs/sessions.png)
 
@@ -52,6 +52,16 @@ If you downloaded the app instead of building it, macOS blocks it the first time
 4. **Planning Center (optional).** Paste a Personal Access Token (Application ID and secret) from your Planning Center account, new or one you already have, and pick your service type. Each recording is then linked to that day's plan: the song list and who was on the team. VSC only reads from Planning Center.
 5. **Where recordings are kept.** Press **Choose folder…** and pick a folder in Finder: on the Mac itself, on an external drive, or on a NAS share. Each finished recording is copied there and checked file by file before it is removed from where it was recorded. Leave it empty and recordings simply stay on the Mac.
 6. **Schedule.** Record automatically at service times, or by hand from the page.
+
+## While recording
+
+- **Pause.** Press Pause for a stretch of dead time. The recording stays open and nothing is written until you press Resume; the gap is simply left out of the files, and song and slide times still line up.
+- **Notes.** Type a note and press Enter at any moment. It is saved with the point in the recording where you typed it, and when you play the recording back the notes are listed: click one to jump there.
+- **Quitting.** If you quit VSC while it is recording (menu bar, Dock or Cmd-Q) it asks first.
+
+## Deleting a recording
+
+Right-click a recording in the list and choose Delete; VSC asks before it deletes, and removes it from the Mac and from the folder where recordings are kept. A recording marked Keep cannot be deleted. To make sure nobody deletes anything by accident, turn off **Allow deleting recordings from the page** in Setup.
 
 ## Meters
 

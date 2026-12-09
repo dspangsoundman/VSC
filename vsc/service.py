@@ -55,6 +55,7 @@ DEFAULTS = {
     "segment_min": 15,
     "silent_db": -60.0,        # a channel that never passes this in a segment is "no input"
     "min_free_gb": 8.0,        # stop recording before the disk is full
+    "allow_delete": True,      # the page may delete a recording (after asking); off = nobody can from the page
     "port": 8770,
     "bind": "0.0.0.0",
     "allow": PRIVATE,          # who may use the page: private networks only
@@ -291,9 +292,10 @@ cfg = dict(DEFAULTS)
 stop = threading.Event()
 lock = threading.RLock()
 st = {"state": "idle", "session": None, "rate": None, "channels": None, "error": None,
-      "overflows": 0, "queue_s": 0.0, "peaks_db": [], "started": None, "label": ""}
+      "overflows": 0, "queue_s": 0.0, "peaks_db": [], "started": None, "label": "", "paused": False, "paused_since": None}
 rec = {"stream": None, "session": None, "q": None, "thread": None, "frames": 0, "off": None,
-       "stopping": False, "last_block": 0.0, "live_peak": None}
+       "stopping": False, "last_block": 0.0, "live_peak": None,
+       "pause_at": None, "resume_at": 0.0, "pause_done": True, "remark": False}
 
 
 off = {"state": "off", "session": None, "file": None, "done_gb": 0.0, "total_gb": 0.0,
@@ -316,6 +318,11 @@ def pp_thread():
     seen, fails, songs = None, 0, {}
     while not stop.is_set():
         ses = rec["session"]
+        if rec["remark"]:                 # after a pause: note the slide that is up now again
+            seen, rec["remark"] = None, False
+        if st.get("paused") and st["state"] == "recording":
+            stop.wait(0.4)
+            continue
         if not cfg.get("propresenter") or st["state"] != "recording" or ses is None:
             seen = None
             ppn["ok"] = False
@@ -338,7 +345,8 @@ def pp_thread():
                 started = ses.meta.get("started")
                 if key != seen and started is not None:     # (before the first audio is written: next time round)
                     seen = key
-                    row = {"t": round(time.time() - started, 2), "pres": name, "index": pi.get("index"),
+                    # seconds into the audio: time paused is not in the files
+                    row = {"t": round(max(0.0, time.time() - started - ses.paused_s()), 2), "pres": name, "index": pi.get("index"),
                            "text": (cur.get("text") or "").strip(), "song": bool(songs.get(pid.get("uuid")))}
                     with open(os.path.join(ses.dir, "slides.jsonl"), "a") as f:
                         f.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -708,7 +716,7 @@ def pco_thread():
 def settings_view():
     out = {k: cfg.get(k) for k in ("device", "channels", "channel_map", "map_presets", "dlive", "archive_path", "archive_url",
                                    "archive_cap_gb", "auto", "propresenter", "song_path_contains", "port", "silent_db",
-                                   "segment_min", "min_free_gb", "exclusive_with")}
+                                   "segment_min", "min_free_gb", "exclusive_with", "allow_delete")}
     out["pco"] = dict(cfg.get("pco") or {}, token_set=pco_ready())     # never the token itself
     out["dlive"] = dict(out.get("dlive") or {"host": "", "first_port": 0}, hold=dlive.latch())
     out["home"] = HOME
@@ -812,6 +820,8 @@ def settings_update(b):
         if "dlive" in b:
             d = b["dlive"] or {}
             up["dlive"] = {"host": dlive_host(d.get("host")), "first_port": max(0, min(512, int(d.get("first_port") or 0)))}
+        if "allow_delete" in b:
+            up["allow_delete"] = bool(b["allow_delete"])
         if "exclusive_with" in b:
             up["exclusive_with"] = [str(u)[:200] for u in b["exclusive_with"] or [] if str(u).startswith("http")][:5]
     except (TypeError, ValueError) as e:
@@ -996,6 +1006,63 @@ def session_meta(sid):
     return None
 
 
+def delete_session(sid):
+    """Remove a recording for good, from this computer and from the archive. (ok, message)"""
+    sid = str(sid or "")
+    if not cfg.get("allow_delete"):
+        return False, "deleting is turned off in Setup"
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", sid) or sid.startswith("."):
+        return False, "no such recording"
+    with lock:
+        if st["session"] == sid and st["state"] != "idle":
+            return False, "that recording is still running"
+        if pl["state"] != "stopped" and pl["session"] == sid:
+            return False, "stop playback of that recording first"
+        dirs = catalog_dirs(sid)
+        if not dirs:
+            return False, "no such recording"
+        if any(os.path.isfile(os.path.join(d, "keep.json")) for d in dirs):
+            return False, "that recording is marked Keep: unstar it first"
+        for d in dirs:
+            shutil.rmtree(d)
+        _meta_cache.clear()
+        log("deleted", session=sid, places=len(dirs))
+    return True, "deleted"
+
+
+def notes_get(sid):
+    """Notes typed while the session was recorded: [{"t": seconds into the audio, "text", "at": clock time}]."""
+    for d in reversed(catalog_dirs(sid)):
+        p = os.path.join(d, "notes.jsonl")
+        if os.path.isfile(p):
+            rows = []
+            with open(p) as f:
+                for line in f:
+                    try:
+                        rows.append(json.loads(line))
+                    except ValueError:
+                        pass
+            return rows
+    return []
+
+
+def add_note(text):
+    """A note on the recording in progress, at this moment of the audio."""
+    text = " ".join(str(text or "").split())[:300]
+    if not text:
+        return False, "the note is empty"
+    with lock:
+        ses = rec["session"]
+        if st["state"] != "recording" or ses is None:
+            return False, "not recording"
+        now = time.time()
+        started = ses.meta.get("started") or now
+        row = {"t": round(max(0.0, now - started - ses.paused_s(now)), 2), "text": text, "at": round(now, 2)}
+        with open(os.path.join(ses.dir, "notes.jsonl"), "a") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return True, row
+
+
 def catalog_view(sid):
     """GET /api/catalog/<id>: the catalog (if any), the slide log, its jump points and the parts
     and sections the page draws. None when there is no such session."""
@@ -1009,6 +1076,8 @@ def catalog_view(sid):
     out = dict(c or {}, slides=sl, jumps=jumps(sl) if split else [])
     out["parts"] = build_parts(secs, sl, (c or {}).get("timeline"), split=split, label=m.get("label") or "",
                                started=m.get("started"))
+    out["notes"] = notes_get(sid)
+    out["pauses"] = m.get("pauses") or []
     out["session"] = {"id": sid, "label": m.get("label") or "", "tags": m.get("tags") or [], "plan": m.get("plan"),
                       "split": split, "seconds": round(secs, 2), "started": m.get("started"),
                       "names": {k: name_of(v) for k, v in (m.get("names") or {}).items()}}
@@ -1437,13 +1506,31 @@ def writer():
     while True:
         try:
             f0, block = q.get(timeout=0.25)
-            if f_first is None:
-                f_first = f0
-            buf.append(block)
-            n += len(block)
+            bt = (rec["off"] or time.time()) + f0 / st["rate"]          # when this block was captured
+            pa = rec["pause_at"]
+            if (pa is not None and bt >= pa) or bt < rec["resume_at"]:
+                block = None                                           # captured while paused: not kept
+            else:
+                if f_first is None:
+                    f_first = f0
+                buf.append(block)
+                n += len(block)
         except queue.Empty:
-            pass
+            block = None
         rate = st["rate"]
+        if rec["pause_at"] is not None and not rec["pause_done"] and block is None and not rec["stopping"]:
+            if buf:                                                    # write what was captured before the pause
+                data = np.concatenate(buf)
+                try:
+                    ses.write(data, rate, (rec["off"] or time.time()) + f_first / rate)
+                except Exception as e:
+                    st["error"] = "write failed: %s" % e
+                    log("error", where="write", msg=str(e))
+                    rec["stopping"] = True
+                buf, n, f_first = [], 0, None
+            ses.pause(rec["pause_at"])
+            rec["pause_done"] = True
+            st["peaks_db"] = []
         st["queue_s"] = round(q.qsize() * (len(buf[-1]) if buf else 0) / rate, 2) if rate else 0.0
         if buf and (n >= rate / 2 or rec["stopping"]):
             data = np.concatenate(buf)
@@ -1497,8 +1584,8 @@ def writer():
     log("closed", session=ses.meta["id"], seconds=round(ses.seconds(), 1),
         segments=len(ses.meta["segments"]), overflows=st["overflows"])
     with lock:
-        rec.update(session=None, thread=None, stopping=False)
-        st.update(state="idle", peaks_db=[])
+        rec.update(session=None, thread=None, stopping=False, pause_at=None, resume_at=0.0, pause_done=True)
+        st.update(state="idle", peaks_db=[], paused=False, paused_since=None)
 
 
 def clean_tags(tags):
@@ -1564,6 +1651,35 @@ def start_recording(label="", tags=None, plan=None, split=True, auto=None):
         return True, sid
 
 
+def pause_recording(on):
+    """Pause: the recording stays open but nothing is written until it is resumed. The files
+    simply continue after the pause; the dead time is not in them."""
+    with lock:
+        if st["state"] != "recording":
+            return False, "not recording"
+        ses, now = rec["session"], time.time()
+        if on:
+            if st["paused"]:
+                return False, "already paused"
+            rec.update(pause_at=now, pause_done=False)
+            st.update(paused=True, paused_since=round(now, 2))
+            log("paused", session=st["session"])
+        else:
+            if not st["paused"]:
+                return False, "not paused"
+            for _ in range(40):                      # the writer closes the open files first
+                if rec["pause_done"]:
+                    break
+                time.sleep(0.05)
+            if not rec["pause_done"]:
+                return False, "still pausing: try again in a moment"
+            ses.resume(now)
+            rec.update(pause_at=None, resume_at=now, remark=True)
+            st.update(paused=False, paused_since=None)
+            log("resumed", session=st["session"])
+    return True, st["session"]
+
+
 def stop_recording(by_hand=False):
     with lock:
         if st["state"] != "recording":
@@ -1592,6 +1708,7 @@ def state():
     pc = cache_get("plans.json") or {}
     out["setup"] = {"device": cfg.get("device") or None, "channels": cfg.get("channels") or None,
                     "mapped": len(current_names()), "archive": cfg.get("archive_path"),
+                    "allow_delete": bool(cfg.get("allow_delete")),
                     "pco": {"set": pco_ready(), "plans": len(pc.get("plans") or []), "read": pc.get("received"),
                             "error": pc.get("error")}}
     if ses:
@@ -1607,6 +1724,7 @@ def state():
             "started_by": m.get("started_by") or "hand", "stop_rule": m.get("auto"),
             "sections": secs, "now": ppn["name"] if ppn["ok"] else None,
             "live_channels": sum(1 for x in st["peaks_db"] if x > cfg["silent_db"]),
+            "notes": notes_get(m["id"]), "pauses": len(m.get("pauses") or []),
             "people": [{"name": p.get("name"), "position": p.get("position")} for p in c.get("people") or []],
             "names": {k: name_of(v) for k, v in (m.get("names") or {}).items()}}
     return out
@@ -1699,9 +1817,17 @@ class H(BaseHTTPRequestHandler):
                                           plan=body.get("plan") or None, split=body.get("split", True) is not False)
             elif a == "stop":
                 ok, msg = stop_recording(by_hand=True)
+            elif a in ("pause", "resume"):
+                ok, msg = pause_recording(a == "pause")
             else:
-                return self._send(400, {"detail": "action must be start or stop"})
+                return self._send(400, {"detail": "action must be start, stop, pause or resume"})
             return self._send(200 if ok else 409, {"ok": ok, "detail": msg, **state()})
+        if self.path == "/api/note":
+            ok, msg = add_note(body.get("text"))
+            return self._send(200 if ok else 409, {"ok": ok, "note": msg} if ok else {"ok": ok, "detail": msg})
+        if self.path == "/api/delete":
+            ok, msg = delete_session(body.get("session"))
+            return self._send(200 if ok else 409, {"ok": ok, "detail": msg})
         if self.path == "/api/keep":
             try:
                 keep_set(str(body.get("session") or ""), bool(body.get("kept")))
