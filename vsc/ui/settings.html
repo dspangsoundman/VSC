@@ -152,7 +152,7 @@ function draw(){var c=S.cfg,h='';if(!c) return;
     +'<button class="btn btn-primary" data-save="control">Save</button>'
     +(rc.enabled?'<a class="btn" href="/companion/vsc.companionconfig" download>Download the Companion page</a>':'')+'</div>'
     +(rc.error?'<div class="note err"><div>'+esc(rc.error)+'</div></div>':'')
-    +(rc.enabled?'<p class="hint">The Companion page is for Companion 5: in Companion choose <b>Import / Export › Import</b>, pick the downloaded file and import the page onto an empty page. It adds a connection named <b>vsc</b> (Generic TCP/UDP) pointed at <b>'+esc(location.hostname)+':'+(rc.port||8772)+'</b>, and buttons for Record, Pause, Resume, Stop (hold for one second), three notes and a status display.</p>':'')
+    +(rc.enabled?'<p class="hint">The Companion page is for Companion 5: in Companion choose <b>Import / Export › Import</b>, pick the downloaded file, set the destination to <b>[ Insert new page ]</b> and the connection to <b>[ Create new connection ]</b>, then import. It adds a connection named <b>vsc</b> (Generic TCP/UDP) pointed at <b>'+esc(location.hostname)+':'+(rc.port||8772)+'</b>, and buttons for Record, Pause, Resume, Stop (hold for one second), three notes and a status display.</p>':'')
     +'<span class="msg" id="m-control"></span></section>';
   /* 9 deleting */
   h+='<section class="glass card"><div class="row c"><span class="tile" data-hue="red"><svg class="i" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10"/></svg></span><h2 class="grow">Deleting recordings</h2></div>'

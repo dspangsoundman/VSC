@@ -537,5 +537,9 @@ def test_remote_control_port_and_companion_page(tmp_path, monkeypatch):
     acts = [a for row in page["page"]["controls"].values() for b in row.values() for k in b["steps"]["0"]["action_sets"].values() for a in k]
     assert {a["options"]["id_send"]["value"] for a in acts} >= {"record", "pause", "resume", "stop", "play_stop"}
     assert all(a["connectionId"] == cid and a["definitionId"] == "send" for a in acts)
+    recb = page["page"]["controls"]["0"]["2"]
+    assert [f["options"]["expression"]["value"] for f in recb["feedbacks"]] == [
+        "includes($(vsc:tcp_response), 'RECORDING')", "includes($(vsc:tcp_response), 'PAUSED')"]
+    assert recb["feedbacks"][0]["styleOverrides"][0]["elementId"] in [l["id"] for l in recb["style"]["layers"]]
     stopb = page["page"]["controls"]["0"]["5"]["steps"]["0"]
     assert stopb["action_sets"]["down"] == [] and stopb["options"]["runWhileHeld"] == [1000]

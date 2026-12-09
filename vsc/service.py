@@ -1171,7 +1171,14 @@ def companion_page(host):
         return {"id": nid(), "definitionId": "send", "connectionId": conn, "type": "action",
                 "options": {"id_send": v(cmd), "id_end": v("\n")}}
 
-    def button(text, color, down=(), hold=(), size=100):
+    def lit(word, color):
+        """Feedback: the button's background turns `color` while VSC's status contains `word`."""
+        return {"id": nid(), "definitionId": "check_expression", "connectionId": "internal", "type": "feedback",
+                "options": {"expression": {"isExpression": True, "value": "includes($(vsc:tcp_response), '%s')" % word}},
+                "isInverted": v(False), "children": {},
+                "styleOverrides": [{"overrideId": nid(), "elementId": "box0", "elementProperty": "color", "override": v(color)}]}
+
+    def button(text, color, down=(), hold=(), size=100, fb=()):
         b = copy.deepcopy(T["button"])
         for layer in b["style"]["layers"]:
             if layer["type"] == "text":
@@ -1184,20 +1191,24 @@ def companion_page(host):
         if hold:
             sets["1000"] = list(hold)
             b["steps"]["0"]["options"]["runWhileHeld"] = [1000]
+        b["feedbacks"] = list(fb)
         b["options"]["notes"] = "VSC remote control"
         return b
-    red, grey, amber, green, blue, dark = 0x9a1f1f, 0x3a3a3a, 0x8a5b00, 0x1f6b3a, 0x1f4e8c, 0x202020
+    grey, blue, dark = 0x3a3a3a, 0x1f4e8c, 0x202020
+    red, red_on, amber, amber_on, green, green_on = 0x5a1616, 0xe01b1b, 0x5a3c00, 0xe09a00, 0x174d2a, 0x1fa34a
     grid = {
-        (0, 1): button("VSC\n$(vsc:tcp_response)", dark, size=60),
-        (0, 2): button("RECORD", red, [send("record")]),
-        (0, 3): button("PAUSE", amber, [send("pause")]),
-        (0, 4): button("RESUME", green, [send("resume")]),
-        (0, 5): button("HOLD 1 s\nSTOP +\nSAVE", grey, hold=[send("stop")], size=60),
-        (1, 1): button("NOTES", dark),
+        (0, 1): button("VSC\n$(vsc:tcp_response)", dark, size=40,
+                       fb=[lit("RECORDING", red_on), lit("PAUSED", amber_on), lit("PLAYING", green_on)]),
+        (0, 2): button("RECORD", red, [send("record")], size=60, fb=[lit("RECORDING", red_on), lit("PAUSED", red_on)]),
+        (0, 3): button("PAUSE", amber, [send("pause")], size=60, fb=[lit("PAUSED", amber_on)]),
+        (0, 4): button("RESUME", green, [send("resume")], size=60, fb=[lit("PAUSED", green_on)]),
+        (0, 5): button("HOLD 1 s\nSTOP +\nSAVE", grey, hold=[send("stop")], size=60,
+                       fb=[lit("RECORDING", red), lit("PAUSED", red)]),
+        (1, 1): button("NOTES", dark, size=60),
         (1, 2): button("Note:\ncheck\nthis", blue, [send("note Check this")], size=60),
         (1, 3): button("Note:\ngood\ntake", blue, [send("note Good take")], size=60),
-        (1, 4): button("Note:\nproblem", blue, [send("note Problem here")], size=60),
-        (1, 5): button("Stop\nplayback", grey, [send("play_stop")], size=60),
+        (1, 4): button("Note:\nproblem", blue, [send("note Problem here")], size=50),
+        (1, 5): button("Stop\nplayback", grey, [send("play_stop")], size=45, fb=[lit("PLAYING", green_on)]),
     }
     controls = {}
     for (r, c), b in grid.items():
