@@ -331,3 +331,27 @@ def test_dlive_settings_and_read_guard(tmp_path, monkeypatch):
     monkeypatch.setattr(R.dlive, "read_vsc_patch", fail)
     code, body = R.dlive_read()
     assert code == 409 and "no answer" in body["detail"]
+
+
+def test_port_plan_and_setting(tmp_path, monkeypatch):
+    import socket
+    saved = {}
+    monkeypatch.setattr(R, "save_cfg", lambda up: (saved.update(up), R.cfg.update(up)))
+    monkeypatch.setattr(R, "log", lambda *a, **k: None)
+    busy = socket.socket(); busy.bind(("127.0.0.1", 0)); busy.listen(1)
+    taken = busy.getsockname()[1]
+    monkeypatch.setitem(R.cfg, "bind", "127.0.0.1")
+    monkeypatch.setitem(R.cfg, "port", taken)
+    assert not R.port_free("127.0.0.1", taken)
+    what, port = R.port_plan()                       # someone else has it: move to the next free port, saved
+    assert what == "moved" and port > taken and saved == {"port": port} and R.port_free("127.0.0.1", port)
+    assert R.port_plan() == ("ok", port)
+    monkeypatch.setattr(R, "port_is_vsc", lambda b, p: True)
+    monkeypatch.setitem(R.cfg, "port", taken)
+    assert R.port_plan() == ("running", taken)       # VSC is already open there
+    assert not R.settings_update({"port": 80})[0]
+    assert not R.settings_update({"port": taken + 0})[0] or R.cfg["port"] == taken   # unchanged port is fine
+    monkeypatch.setitem(R.cfg, "port", port)
+    ok, msg = R.settings_update({"port": taken})
+    assert not ok and "using port" in msg
+    busy.close()

@@ -4,7 +4,7 @@ Records every channel of your console's virtual soundcheck to disk during a serv
 
 Free for churches and other non-commercial use. Nobody may sell it or make money from it (see [License](#license)).
 
-**Status: early (0.2.1).** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The Mac app has been tested at that church: recording, playback, offload to a NAS and Planning Center. It has not yet run anywhere else, so expect rough edges and please report them.
+**Status: early (0.2.2).** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The Mac app has been tested at that church: recording, playback, offload to a NAS and Planning Center. It has not yet run anywhere else, so expect rough edges and please report them.
 
 ![The sessions list, a service split into its songs, and playback](docs/sessions.png)
 
@@ -52,6 +52,10 @@ If you downloaded the app instead of building it, macOS blocks it the first time
 4. **Planning Center (optional).** Paste a Personal Access Token (Application ID and secret) from your Planning Center account, new or one you already have, and pick your service type. Each recording is then linked to that day's plan: the song list and who was on the team. VSC only reads from Planning Center.
 5. **Archive.** Choose the NAS share or disk. Each finished recording is copied there and checked file by file before it leaves the Mac.
 6. **Schedule.** Record automatically at service times, or by hand from the page.
+
+## If the port is taken
+
+VSC's page uses port 8770. If another program on the Mac already uses that port, the Mac app moves to the next free port by itself, tells you the new address, and remembers it. You can choose the port yourself at the bottom of Setup ("This page's address"); the change applies the next time VSC is opened. If VSC is already open, opening it again just shows its page.
 
 ## Reading the map from a dLive (experimental)
 

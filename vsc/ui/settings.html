@@ -55,7 +55,7 @@ function load(){
   });
 }
 
-var ICON={"1": ["cyan", "<path d=\"M4 10v0M7 6v8M10 3v14M13 7v6M16 9v2\"/>"], "2": ["violet", "<path d=\"M4 5h12M4 10h12M4 15h12\"/><circle cx=\"7\" cy=\"5\" r=\"1.4\"/><circle cx=\"13\" cy=\"10\" r=\"1.4\"/><circle cx=\"8\" cy=\"15\" r=\"1.4\"/>"], "3": ["blue", "<rect x=\"3\" y=\"4\" width=\"14\" height=\"10\" rx=\"2\"/><path d=\"M7 17h6\"/>"], "4": ["green", "<rect x=\"4\" y=\"4\" width=\"12\" height=\"13\" rx=\"2\"/><path d=\"M7 2v4M13 2v4M7 10h6M7 13h4\"/>"], "5": ["gold", "<path d=\"M3 6h14v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z\"/><path d=\"M3 6l2-3h10l2 3M8 10h4\"/>"], "7": ["red", "<rect x=\"3\" y=\"5\" width=\"14\" height=\"10\" rx=\"2\"/><path d=\"M6 8v4M9 8v4M12 8v4M15 9v0\"/>"], "6": ["orange", "<circle cx=\"10\" cy=\"10\" r=\"7\"/><path d=\"M10 6v4l3 2\"/>"]};
+var ICON={"1": ["cyan", "<path d=\"M4 10v0M7 6v8M10 3v14M13 7v6M16 9v2\"/>"], "2": ["violet", "<path d=\"M4 5h12M4 10h12M4 15h12\"/><circle cx=\"7\" cy=\"5\" r=\"1.4\"/><circle cx=\"13\" cy=\"10\" r=\"1.4\"/><circle cx=\"8\" cy=\"15\" r=\"1.4\"/>"], "3": ["blue", "<rect x=\"3\" y=\"4\" width=\"14\" height=\"10\" rx=\"2\"/><path d=\"M7 17h6\"/>"], "4": ["green", "<rect x=\"4\" y=\"4\" width=\"12\" height=\"13\" rx=\"2\"/><path d=\"M7 2v4M13 2v4M7 10h6M7 13h4\"/>"], "5": ["gold", "<path d=\"M3 6h14v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z\"/><path d=\"M3 6l2-3h10l2 3M8 10h4\"/>"], "8": ["pink", "<circle cx=\"10\" cy=\"10\" r=\"7\"/><path d=\"M3 10h14M10 3c3 3 3 11 0 14M10 3c-3 3-3 11 0 14\"/>"], "7": ["red", "<rect x=\"3\" y=\"5\" width=\"14\" height=\"10\" rx=\"2\"/><path d=\"M6 8v4M9 8v4M12 8v4M15 9v0\"/>"], "6": ["orange", "<circle cx=\"10\" cy=\"10\" r=\"7\"/><path d=\"M10 6v4l3 2\"/>"]};
 function card(n,done,title,body){var ic=ICON[n];return '<section class="glass card"><div class="row c"><span class="tile" data-hue="'+ic[0]+'"><svg class="i" viewBox="0 0 20 20">'+ic[1]+'</svg></span><h2 class="grow">'+title+'</h2>'+(done?'<span class="st ok"><span class="dot"></span>Set up</span>':'')+'</div>'+body+'</section>';}
 
 function draw(){var c=S.cfg,h='';if(!c) return;
@@ -138,6 +138,14 @@ function draw(){var c=S.cfg,h='';if(!c) return;
       +'<label class="fld"><span>Or stop on presentation</span><input class="inp" data-w="stop_on" value="'+esc(w.stop_on||'')+'" placeholder="optional"></label><label class="fld"><span>…after</span><input class="inp" type="time" data-w="stop_after" value="'+esc(w.stop_after||'')+'"></label>'
       +'<button class="btn btn-danger" data-wdel="'+i+'">Remove</button></div>';}).join('')
     +'<div class="row"><button class="btn" data-wadd>Add a time</button><button class="btn btn-primary" data-save="auto">Save schedule</button><span class="msg" id="m-auto"></span></div>');
+  /* 8 page address */
+  var ic8=ICON["8"];
+  h+='<section class="glass card"><div class="row c"><span class="tile" data-hue="'+ic8[0]+'"><svg class="i" viewBox="0 0 20 20">'+ic8[1]+'</svg></span><h2 class="grow">This page’s address <span class="sub small">(advanced)</span></h2></div>'
+    +'<p class="hint">VSC’s page is at <b>'+esc(location.hostname)+':'+c.port+'</b>. Change the port only if another program on this computer needs it. The change takes effect the next time VSC is opened, and the page’s address changes with it.</p>'
+    +'<div class="row"><label class="fld" style="width:9rem"><span>Port</span><input class="inp" id="port" type="number" min="1024" max="65535" value="'+c.port+'"></label>'
+    +'<button class="btn btn-primary" data-save="port">Save</button></div>'
+    +(S.portSaved?'<div class="note wait"><div>Saved. Quit VSC and open it again; its page will then be at <b>'+esc(location.hostname)+':'+c.port+'</b>.</div></div>':'')
+    +'<span class="msg" id="m-port"></span></section>';
   $('cards').innerHTML=h;
 }
 
@@ -163,6 +171,7 @@ document.addEventListener('click',function(ev){var T=ev.target,b;
   if((b=T.closest('[data-save]'))){var w=b.getAttribute('data-save');
     if(w==='audio') return save('audio',{device:val('dev'),channels:+val('chs')||0});
     if(w==='map') return save('map',{channel_map:readMap()});
+    if(w==='port'){var pn=+val('port')||0,was=S.cfg.port;return save('port',{port:pn}).then(function(){if(S.cfg.port!==was){S.portSaved=true;draw();}});}
     if(w==='dlive') return save('dlive',{dlive:{host:val('dlhost'),first_port:(S.cfg.dlive||{}).first_port||0}});
     if(w==='pp') return save('pp',{propresenter:val('pp'),song_path_contains:val('songs')});
     if(w==='archive') return save('archive',{archive_path:val('apath'),archive_url:val('aurl'),archive_cap_gb:+val('acap')||0});

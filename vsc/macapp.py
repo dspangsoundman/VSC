@@ -41,9 +41,7 @@ class VSCApp(rumps.App):
         self.menu = [rumps.MenuItem("Open VSC", callback=self.open_page), None, self.status, None,
                      rumps.MenuItem("Quit VSC", callback=self.quit_app)]
         self.told = False
-        self.thread = threading.Thread(target=run_service, daemon=True)
-        self.thread.start()
-        shut_down.thread = self.thread
+        self.thread = None
         rumps.events.before_quit.register(shut_down)
         self.timer = rumps.Timer(self.tick, 1)
         self.timer.start()
@@ -53,12 +51,15 @@ class VSCApp(rumps.App):
         webbrowser.open(url())
 
     def tick(self, _):
+        if self.thread is None and not self.told:
+            if not self.start():
+                return
         if boot["error"] and not self.told:
             self.told = True
             rumps.alert("VSC could not start", "%s\n\nIf VSC is already open, use that one." % boot["error"])
             rumps.quit_application()
             return
-        if not self.thread.is_alive():
+        if not self.thread or not self.thread.is_alive():
             return
         state = S.st.get("state")
         if state == "recording":
@@ -73,6 +74,28 @@ class VSCApp(rumps.App):
         if not self.opened and S.cfg.get("port"):
             self.opened = True
             self.open_page()
+
+    def start(self):
+        """Sort out the page's port, then start the service. False when this copy should not run."""
+        try:
+            what, port = S.port_plan()
+        except Exception as e:
+            boot["error"] = str(e)
+            self.thread = threading.Thread(target=lambda: None)
+            return True
+        if what == "running":                     # VSC is already open: show that one
+            self.told = True
+            self.open_page()
+            rumps.quit_application()
+            return False
+        if what == "moved":
+            rumps.alert("VSC is using port %d" % port,
+                        "Another program on this Mac already uses the usual port, so VSC moved to the next free one.\n\n"
+                        "Its page is now %s\n\nYou can pick a different port in Setup." % url())
+        self.thread = threading.Thread(target=run_service, daemon=True)
+        self.thread.start()
+        shut_down.thread = self.thread
+        return True
 
     def quit_app(self, _=None):
         if S.st.get("state") == "recording":

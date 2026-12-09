@@ -672,6 +672,49 @@ def _url(host_port, default_port):
     return v if re.search(r":\d+$", v) else "%s:%d" % (v, default_port)
 
 
+def port_free(bind, port):
+    """Could the page listen on this port right now?"""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)     # as the web server does
+        s.bind((bind or "0.0.0.0", int(port)))
+        s.listen(1)
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def port_is_vsc(bind, port):
+    """Is the program already listening on this port another copy of VSC?"""
+    host = bind if bind and bind not in ("0.0.0.0", "::") else "127.0.0.1"
+    try:
+        with urllib.request.urlopen("http://%s:%d/api/settings" % (host, int(port)), timeout=2) as r:
+            d = json.loads(r.read().decode())
+        return isinstance(d, dict) and "home" in d and "channel_map" in d
+    except Exception:
+        return False
+
+
+def port_plan():
+    """What to do about the page's port before starting: ("ok", port), ("running", port) when
+    VSC is already open on it, or ("moved", new port) when another program has it; the new
+    port is the next free one and is saved."""
+    bind, port = cfg["bind"], int(cfg["port"])
+    if port_free(bind, port):
+        return "ok", port
+    if port_is_vsc(bind, port):
+        return "running", port
+    for n in range(port + 1, min(port + 200, 65535)):
+        if port_free(bind, n):
+            save_cfg({"port": n})
+            log("port_moved", was=port, now=n)
+            return "moved", n
+    raise OSError("no free port found near %d" % port)
+
+
 def settings_update(b):
     """Change some settings (only the keys given). Returns (ok, message)."""
     up = {}
@@ -683,6 +726,13 @@ def settings_update(b):
             if not 0 <= n <= 512:
                 raise ValueError("channels must be 0 (all) to 512")
             up["channels"] = n
+        if "port" in b:
+            n = int(b["port"] or 0)
+            if not 1024 <= n <= 65535:
+                raise ValueError("the port must be a number from 1024 to 65535")
+            if n != int(cfg["port"]) and not port_free(cfg["bind"], n):
+                raise ValueError("another program on this computer is using port %d" % n)
+            up["port"] = n
         if "channel_map" in b:
             up["channel_map"] = clean_map(b["channel_map"])
         if "map_presets" in b:
@@ -1607,7 +1657,10 @@ def main():
         signal.signal(signal.SIGTERM, lambda *a: stop.set())
         signal.signal(signal.SIGINT, lambda *a: stop.set())
     log("run_start", pid=os.getpid(), device=cfg["device"])
-    srv = Server((cfg["bind"], int(cfg["port"])), H)
+    try:
+        srv = Server((cfg["bind"], int(cfg["port"])), H)
+    except OSError as e:
+        raise OSError("%s. Port %s may be in use by another program: set \"port\" in %s to another number." % (e, cfg["port"], CONF))
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     threading.Thread(target=offload_thread, daemon=True).start()
