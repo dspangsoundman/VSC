@@ -103,7 +103,7 @@ def test_frames_match_the_consoles_own_app():
         "00001197000011970000000900ff" "f8")
     # and the names: 21 bytes of request, one short message
     assert [(f, p, d.hex()) for f, p, d in D.dump_request(D.H_NAMES, D.NAME_RANGES)] == [
-        (0xFFFFFFFF, 0x17, "000000000018010000100000001000000000010000ff"), (0x18, 0x18, "00000100")]
+        (0xFFFFFFFF, 0x17, "0000000000180100001000000010000000010000ff"), (0x18, 0x18, "00000100")]
     assert [(f, p, d.hex()) for f, p, d in D.dump_request()[1:]] == [
         (0x53, 0x18, "000000" + x) for x in ("a7", "0e", "40", "01", "0f", "18", "09")]
 
