@@ -121,11 +121,14 @@ function draw(){var c=S.cfg,h='';if(!c) return;
     +(tk?'<div class="fld"><span>Service types to follow (the first one ticked is the main service for the day)</span><div class="types">'+(tl||'<span class="sub">'+esc(S.typesErr||'No service types found')+'</span>')+'</div></div>'
          +'<div class="row c"><button class="btn btn-primary" data-save="pco">Save service types</button><button class="btn" data-test="pco">Test</button><span class="msg" id="m-pco"></span></div>':'<span class="msg" id="m-pco"></span>'));
   /* 5 archive */
-  h+=card(5,!!c.archive_path,'Archive <span class="sub small">(optional)</span>',
-    '<p class="hint">Where finished recordings go: a NAS share or a large disk. Each recording is copied, checked file by file, and only then removed from this Mac. For a NAS share, connect to it once in Finder (Go › Connect to Server) and tick <b>Remember this password in my keychain</b>, so VSC can reconnect after a restart.</p>'
-    +'<div class="row"><label class="fld grow"><span>Folder (the mounted share)</span><input class="inp" id="apath" placeholder="/Volumes/Recordings" value="'+esc(c.archive_path||'')+'"></label>'
-    +'<label class="fld grow"><span>Share address, to reconnect it</span><input class="inp" id="aurl" placeholder="smb://user@nas/Recordings" value="'+esc(c.archive_url||'')+'"></label>'
+  var ap=S.picked!=null?S.picked:(c.archive_path||'');
+  h+=card(5,!!c.archive_path,'Where recordings are kept <span class="sub small">(optional)</span>',
+    '<p class="hint">A finished recording is first written to this Mac’s own disk. Choose a folder here and VSC then moves each one there: it is copied, checked file by file, and only then removed from where it was recorded. The folder can be on <b>this Mac</b>, an <b>external drive</b> or a <b>NAS share</b>. Leave it empty to keep recordings where they are recorded.</p>'
+    +'<div class="row"><label class="fld grow"><span>Folder</span><input class="inp" id="apath" placeholder="/Volumes/Recordings" value="'+esc(ap)+'"></label>'
+    +'<button class="btn" data-pick'+(S.picking?' disabled':'')+'>'+(S.picking?'Choose it on the Mac’s screen…':'Choose folder…')+'</button>'
     +'<label class="fld" style="width:9rem"><span>Size cap (GB, 0 = none)</span><input class="inp" id="acap" type="number" min="0" value="'+(c.archive_cap_gb||0)+'"></label></div>'
+    +'<label class="fld"><span>NAS only: the share’s address, so VSC can reconnect it after a restart</span><input class="inp" id="aurl" placeholder="smb://user@nas/Recordings" value="'+esc(c.archive_url||'')+'"></label>'
+    +'<p class="hint">For a NAS share, connect to it once in Finder (Go › Connect to Server) and tick <b>Remember this password in my keychain</b>. An external drive must be plugged in for recordings to move; until then they wait on this Mac.</p>'
     +'<div class="row c"><button class="btn btn-primary" data-save="archive">Save</button><button class="btn" data-test="archive">Test</button><span class="msg" id="m-archive"></span></div>');
   /* 6 schedule */
   var au=c.auto||{},ws=au.windows||[];
@@ -163,6 +166,9 @@ document.addEventListener('click',function(ev){var T=ev.target,b;
     S.dlBusy=true;draw();
     api('POST','/api/dlive/read').then(function(r){S.dlBusy=false;S.dl=r;S.dlFirst=0;draw();toast('Read from the console');})
       .catch(function(e){S.dlBusy=false;load().then(function(){msg('m-dlive',false,e.message);});});return;}
+  if(T.closest('[data-pick]')){S.picked=val('apath');S.picking=true;draw();
+    api('POST','/api/pick_folder').then(function(r){S.picking=false;if(r.path){S.picked=r.path;}draw();msg('m-archive',true,r.path?'Chosen. Press Save to use it.':'No folder chosen');})
+      .catch(function(e){S.picking=false;draw();msg('m-archive',false,e.message);});return;}
   if(T.closest('[data-dlclear]')){api('POST','/api/dlive/clear').then(function(c){S.cfg=c;draw();});return;}
   if(T.closest('[data-dlfirst]')){S.dlFirst=+val('dlfirst')||0;draw();return;}
   if(T.closest('[data-dluse]')){var f=+val('dlfirst')||1,m=[];S.dl.map.forEach(function(r){var ch=r.port-f+1;if(ch>=1) m.push({ch:ch,console:String(r.input),name:r.name||''});});
@@ -174,7 +180,7 @@ document.addEventListener('click',function(ev){var T=ev.target,b;
     if(w==='port'){var pn=+val('port')||0,was=S.cfg.port;return save('port',{port:pn}).then(function(){if(S.cfg.port!==was){S.portSaved=true;draw();}});}
     if(w==='dlive') return save('dlive',{dlive:{host:val('dlhost'),first_port:(S.cfg.dlive||{}).first_port||0}});
     if(w==='pp') return save('pp',{propresenter:val('pp'),song_path_contains:val('songs')});
-    if(w==='archive') return save('archive',{archive_path:val('apath'),archive_url:val('aurl'),archive_cap_gb:+val('acap')||0});
+    if(w==='archive'){S.picked=null;} if(w==='archive') return save('archive',{archive_path:val('apath'),archive_url:val('aurl'),archive_cap_gb:+val('acap')||0});
     if(w==='pco'){var t=[];document.querySelectorAll('[data-type]').forEach(function(e){if(e.getAttribute('aria-pressed')==='true') t.push({id:e.getAttribute('data-type'),name:e.getAttribute('data-tname')});});return save('pco',{pco:{service_types:t}});}
     if(w==='auto') return api('POST','/api/auto',{enabled:$('auton').getAttribute('aria-checked')==='true',windows:readWins()}).then(function(){return api('GET','/api/settings');}).then(function(c){S.cfg=c;draw();msg('m-auto',true,'Saved');toast('Saved');}).catch(function(e){msg('m-auto',false,e.message);});
   }

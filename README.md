@@ -4,7 +4,7 @@ Records every channel of your console's virtual soundcheck to disk during a serv
 
 Free for churches and other non-commercial use. Nobody may sell it or make money from it (see [License](#license)).
 
-**Status: early (0.2.2).** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The Mac app has been tested at that church: recording, playback, offload to a NAS and Planning Center. It has not yet run anywhere else, so expect rough edges and please report them.
+**Status: early (0.3.0).** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The Mac app has been tested at that church: recording, playback, offload to a NAS and Planning Center. It has not yet run anywhere else, so expect rough edges and please report them.
 
 ![The sessions list, a service split into its songs, and playback](docs/sessions.png)
 
@@ -50,7 +50,7 @@ If you downloaded the app instead of building it, macOS blocks it the first time
 2. **Channel map.** For each recorded channel, the console channel that feeds it and its name ("VSC 1 = channel 24, Kick In"). Save maps as presets. On a dLive the map can be read from the console ([experimental](#reading-the-map-from-a-dlive-experimental)).
 3. **ProPresenter.** Enter the ProPresenter computer's address and port, with Network API turned on in ProPresenter's settings. Press Test.
 4. **Planning Center (optional).** Paste a Personal Access Token (Application ID and secret) from your Planning Center account, new or one you already have, and pick your service type. Each recording is then linked to that day's plan: the song list and who was on the team. VSC only reads from Planning Center.
-5. **Archive.** Choose the NAS share or disk. Each finished recording is copied there and checked file by file before it leaves the Mac.
+5. **Where recordings are kept.** Press **Choose folder…** and pick a folder in Finder: on the Mac itself, on an external drive, or on a NAS share. Each finished recording is copied there and checked file by file before it is removed from where it was recorded. Leave it empty and recordings simply stay on the Mac.
 6. **Schedule.** Record automatically at service times, or by hand from the page.
 
 ## If the port is taken

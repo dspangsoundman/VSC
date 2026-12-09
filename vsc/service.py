@@ -63,9 +63,9 @@ DEFAULTS = {
     "map_presets": {},         # {"Sunday band": [...same rows...]}
     # offload: finished sessions go to the archive while the recorder is idle
     "dlive": {"host": "", "first_port": 0},   # EXPERIMENTAL: read the patch from a dLive MixRack (vsc/dlive.py)
-    "archive_path": None,      # e.g. "/Volumes/Recordings"; None = offload is off
+    "archive_path": None,      # a NAS share, an external drive or a folder on this computer; None = offload is off
     "archive_url": None,       # e.g. "smb://user@nas/Recordings": mounted from the keychain if the path is missing
-    "archive_must_be_mount": True,   # refuse a plain local folder at archive_path (a share that is not mounted)
+    "archive_must_be_mount": True,   # the folder must carry VSC's marker (or be a mount point): see archive_ready
     "offload_after_s": 120,    # a session is left alone this long after it closes
     "offload_mb_s": 60,        # copy speed limit
     "archive_cap_gb": 0,       # above this the oldest sessions not marked kept lose their audio; 0 = no cap
@@ -501,11 +501,65 @@ def archive_ready():
         time.sleep(3)
     if not os.path.isdir(p):
         raise RuntimeError("the archive is not reachable (%s)" % p)
-    if cfg.get("archive_must_be_mount") and not os.path.ismount(p):
-        raise RuntimeError("%s is a plain folder, not the mounted share" % p)
     if not os.access(p, os.W_OK):
         raise RuntimeError("the archive is read-only (%s)" % p)
+    # A drive or share that is not connected can leave a plain folder of the same name behind.
+    # The marker, written when the folder is chosen in Setup, tells the real one from that.
+    if cfg.get("archive_must_be_mount") and not os.path.exists(os.path.join(p, MARKER)):
+        if not os.path.ismount(p):
+            raise RuntimeError("%s is not the folder chosen in Setup: its drive or share may not be connected. "
+                               "If it is the right folder, choose it again in Setup." % p)
+        mark_archive(p)
     return p
+
+
+MARKER = ".vsc-archive"
+
+
+def mark_archive(p):
+    with open(os.path.join(p, MARKER), "w") as f:
+        f.write("VSC keeps finished recordings in this folder. Leave this file here.\n")
+
+
+def clean_archive_path(v):
+    """The archive folder as typed or picked: a full path, not inside VSC's own folder. Marks it when it is there."""
+    p = os.path.expanduser(str(v or "").strip())
+    if not p:
+        return None
+    if not p.startswith("/"):
+        raise ValueError("the archive must be a full path, like /Volumes/Recordings")
+    p = os.path.normpath(p)
+    real, own = os.path.realpath(p), os.path.realpath(ROOT)
+    if real == own or real.startswith(own + os.sep) or own.startswith(real + os.sep) and real == os.path.realpath(HOME):
+        raise ValueError("choose a folder outside VSC's own folder (%s)" % HOME)
+    if os.path.isdir(p):
+        if not os.access(p, os.W_OK):
+            raise ValueError("VSC cannot write to %s" % p)
+        mark_archive(p)
+    return p
+
+
+def pick_folder(prompt="Where should VSC keep finished recordings?"):
+    """Open Finder's folder chooser on this Mac. The path, or None when cancelled."""
+    import subprocess
+    import sys
+    if sys.platform != "darwin":
+        raise RuntimeError("the folder chooser works on a Mac only: type the folder's path")
+    r = subprocess.run(["/usr/bin/osascript", "-e", "try", "-e", "tell current application to activate", "-e", "end try",
+                        "-e", 'POSIX path of (choose folder with prompt "%s")' % prompt.replace('"', "")],
+                       capture_output=True, text=True, timeout=600)
+    p = r.stdout.strip()
+    if r.returncode != 0 or not p:
+        return None
+    return p.rstrip("/") or "/"
+
+
+def same_computer(client_ip, server_ip):
+    """Is the browser on the computer VSC runs on? (the chooser opens on VSC's screen)"""
+    try:
+        return ipaddress.ip_address(client_ip).is_loopback or client_ip == server_ip
+    except ValueError:
+        return False
 
 
 def offload_thread():
@@ -741,11 +795,10 @@ def settings_update(b):
             up["map_presets"] = {str(k)[:40]: clean_map(v) for k, v in list(b["map_presets"].items())[:50] if str(k).strip()}
         if "propresenter" in b:
             up["propresenter"] = _url(b["propresenter"], 50001)
-        for k in ("archive_path", "archive_url"):
-            if k in b:
-                up[k] = str(b[k] or "").strip() or None
-        if up.get("archive_path") and not up["archive_path"].startswith("/"):
-            raise ValueError("the archive must be a full path, like /Volumes/Recordings")
+        if "archive_url" in b:
+            up["archive_url"] = str(b["archive_url"] or "").strip() or None
+        if "archive_path" in b:
+            up["archive_path"] = clean_archive_path(b["archive_path"])
         if "archive_cap_gb" in b:
             up["archive_cap_gb"] = max(0.0, float(b["archive_cap_gb"] or 0))
         if "song_path_contains" in b:
@@ -1578,6 +1631,14 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/settings":
             ok, msg = settings_update(body)
             return self._send(200 if ok else 400, {"ok": ok, "detail": msg, **settings_view()})
+        if self.path == "/api/pick_folder":
+            if not same_computer(self.client_address[0], self.connection.getsockname()[0]):
+                return self._send(409, {"detail": "The folder chooser opens on the Mac that runs VSC. Open this page on that Mac, or type the folder's path."})
+            try:
+                p = pick_folder()
+            except Exception as e:
+                return self._send(409, {"detail": str(e)})
+            return self._send(200, {"path": p})
         if self.path == "/api/dlive/read":
             return self._send(*dlive_read())
         if self.path == "/api/dlive/clear":

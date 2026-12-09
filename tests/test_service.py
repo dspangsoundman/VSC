@@ -355,3 +355,31 @@ def test_port_plan_and_setting(tmp_path, monkeypatch):
     ok, msg = R.settings_update({"port": taken})
     assert not ok and "using port" in msg
     busy.close()
+
+
+def test_archive_folder_choice(tmp_path, monkeypatch):
+    monkeypatch.setattr(R, "ROOT", str(tmp_path / "home" / "sessions"))
+    monkeypatch.setattr(R, "HOME", str(tmp_path / "home"))
+    os.makedirs(R.ROOT)
+    a = tmp_path / "drive" / "Recordings"
+    a.mkdir(parents=True)
+    assert R.clean_archive_path("") is None
+    for bad in ("Recordings", R.ROOT, R.ROOT + "/x", R.HOME):
+        try:
+            R.clean_archive_path(bad)
+            assert False, bad
+        except ValueError:
+            pass
+    assert R.clean_archive_path(str(a) + "/") == str(a) and (a / R.MARKER).exists()     # chosen: marked
+    monkeypatch.setitem(R.cfg, "archive_path", str(a))
+    monkeypatch.setitem(R.cfg, "archive_url", None)
+    monkeypatch.setitem(R.cfg, "archive_must_be_mount", True)
+    assert R.archive_ready() == str(a)
+    (a / R.MARKER).unlink()                    # the drive is gone and a plain folder sits in its place
+    try:
+        R.archive_ready()
+        assert False
+    except RuntimeError as e:
+        assert "not the folder chosen" in str(e)
+    assert R.same_computer("127.0.0.1", "192.168.1.5") and R.same_computer("192.168.1.5", "192.168.1.5")
+    assert not R.same_computer("192.168.1.9", "192.168.1.5")
