@@ -28,12 +28,13 @@ import time
 
 PORT = 51321
 KNOWN_FIRMWARE = ("V2.12",)
-H_BOX, H_FIND, H_MAP = 0x64, 0x65, 0x53   # our handles: the rack addresses its answers to them
+H_BOX, H_FIND, H_MAP, H_NAMES = 0x64, 0x65, 0x53, 0x18   # our handles: the rack addresses its answers to them
 P_LOOKUP, P_FOUND, P_DUMP, P_DUMP_PART, P_STATE = 4, 2, 0x17, 0x18, 0x1b
 P_IDENT = 0x100
 P_VSC = 0x1005                            # Channel Mapper: the virtual soundcheck table
 # "Send me your whole state", as the console maker's editor asks the Channel Mapper on V2.12:
 # seven parameter ranges (start, start, count), then one short message per range.
+NAME_RANGES = ((0x1000, 0x100),)          # Input Channel Name Colour Manager: 128 names, then 128 colours
 MAP_RANGES = ((0x1000, 0xa7), (0x10e7, 0x0e), (0x10f7, 0x40), (0x1167, 0x01), (0x1169, 0x0f), (0x1179, 0x18), (0x1197, 0x09))
 NONE_SOURCE = 0x14
 MIN_GAP_S = 30
@@ -60,12 +61,24 @@ def f1(dev, obj, frm, param, data=b""):
             + data + b"\xf8")
 
 
-def dump_request(handle=H_MAP):
-    """The frames that ask the Channel Mapper for its state: [(obj-relative frame builder args)]."""
+def dump_request(handle=H_MAP, ranges=None):
+    """The frames that ask an object for its state: [(from, param, data)]."""
+    ranges = ranges or MAP_RANGES
     body = b"\x00\x00\x00\x00" + handle.to_bytes(2, "big") + b"\x01"
-    for start, count in MAP_RANGES:
+    for start, count in ranges:
         body += start.to_bytes(4, "big") + start.to_bytes(4, "big") + count.to_bytes(4, "big") + b"\x00\xff"
-    return [(0xFFFFFFFF, P_DUMP, body)] + [(handle, P_DUMP_PART, count.to_bytes(4, "big")) for _, count in MAP_RANGES]
+    return [(0xFFFFFFFF, P_DUMP, body)] + [(handle, P_DUMP_PART, count.to_bytes(4, "big")) for _, count in ranges]
+
+
+def decode_names(state):
+    """{input number: name} from the name manager's state (the name ends at its first NUL)."""
+    out = {}
+    for n in range(128):
+        v = state.get(0x1000 + n, b"")
+        name = v.split(b"\0")[0].decode("latin1").strip()
+        if name:
+            out[n + 1] = name
+    return out
 
 
 def decode_dump(d):
@@ -201,17 +214,19 @@ class _Log:
 def plan(udp_port=0xC000):
     """The exact bytes a successful read sends, in order, for showing before a first run.
     Object ids are the rack's answers; 7 and 0x55 are what a dLive on V2.12 has given."""
-    box, cm = 7, 0x55
+    box, cm, nm = 7, 0x55, 0x1a
     return [("hello", e_frame(b"\x01\x03" + udp_port.to_bytes(2, "big")) + e_frame(b"\x04\x03")),
             ("find 'DR Box Identification'", f0(1, 0, H_BOX, P_LOOKUP, b"DR Box Identification\0")),
             ("ask its name and firmware", f1(1, box, H_BOX, P_IDENT)),
             ("find 'Channel Mapper'", f1(1, 0, H_FIND, P_LOOKUP, b"Channel Mapper\0")),
             ("ask for its state (the patching)", b"".join(f1(1, cm, frm, param, data) for frm, param, data in dump_request())),
+            ("find 'Input Channel Name Colour Manager'", f1(1, 0, H_FIND, P_LOOKUP, b"Input Channel Name Colour Manager\0")),
+            ("ask for its state (the names)", b"".join(f1(1, nm, frm, param, data) for frm, param, data in dump_request(H_NAMES, NAME_RANGES))),
             ("goodbye", e_frame(b"BYE"))]
 
 
 def read_vsc_patch(host, timeout=3.0, port=PORT):
-    """One read-only session. Returns {"model", "firmware", "map": [{"port","input"}], "notes", "log"}.
+    """One read-only session. Returns {"model", "firmware", "map": [{"port","input","name"}], "notes", "log"}.
     Raises Failed. Sets the latch when it fails after sending anything."""
     held = latch()
     if held:
@@ -291,11 +306,20 @@ def read_vsc_patch(host, timeout=3.0, port=PORT):
         send(b"".join(f1(1, cm, frm, param, data) for frm, param, data in dump_request()), "ask state")
         r = expect("the Channel Mapper's state", lambda f: f[0] == "F1" and f[1] == H_MAP and f[2] == cm and f[3] == P_STATE,
                    wait=max(timeout, 5.0))
-        send(e_frame(b"BYE"), "bye")
         state = decode_dump(r[4])
+        send(f1(1, 0, H_FIND, P_LOOKUP, b"Input Channel Name Colour Manager\0"), "find names")
+        r = expect("find the channel names", lambda f: f[0] == "F1" and f[1] == H_FIND and f[3] == P_FOUND and len(f[4]) == 4)
+        nm = int.from_bytes(r[4], "big")
+        send(b"".join(f1(1, nm, frm, param, data) for frm, param, data in dump_request(H_NAMES, NAME_RANGES)), "ask names")
+        r = expect("the channel names", lambda f: f[0] == "F1" and f[1] == H_NAMES and f[2] == nm and f[3] == P_STATE,
+                   wait=max(timeout, 5.0))
+        send(e_frame(b"BYE"), "bye")
+        names = decode_names(decode_dump(r[4]))
         if P_VSC not in state:
             raise ValueError("the console's answer has no virtual soundcheck table")
         rows, notes = decode_vsc(state[P_VSC])
+        for row in rows:
+            row["name"] = names.get(row["input"], "")
         log("ok", "%d ports patched" % len(rows))
         return {"ident": ident, "map": rows, "notes": notes, "log": log.path}
     except Failed as e:

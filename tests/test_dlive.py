@@ -60,12 +60,19 @@ class Rack:
                     if kind == "E" and data[:2] == b"\x01\x03":
                         c.sendall(D.e_frame(b"\x02\x03\xc8\x82") + D.e_frame(b"\x05\x03"))
                     elif kind in ("F0", "F1") and obj == 0 and param == 4:
-                        oid = {b"DR Box Identification\0": 7, b"Channel Mapper\0": 0x55}[data]
+                        oid = {b"DR Box Identification\0": 7, b"Channel Mapper\0": 0x55,
+                               b"Input Channel Name Colour Manager\0": 0x1a}[data]
                         c.sendall(D.f1(6, frm, 0, 2, oid.to_bytes(4, "big")))
                     elif obj == 7 and param == 0x100:
                         c.sendall(D.f1(6, frm, 7, 2, IDENT.replace(b"V2.12", b"V1.97") if self.mode == "old" else IDENT))
                     elif obj == 0x55 and param == 0x17:
                         c.sendall(D.f1(6, 0x53, 0x55, 0x1b, dump({0x1004: b"\0" * 128, 0x1005: self.tbl})))
+                    elif obj == 0x1a and param == 0x17:
+                        names = {0x1000 + i: b"\0" * 9 for i in range(128)}
+                        names[0x1000] = b"KI\x00\x0010\x00\x00\x00"          # a stale tail after the NUL, as the desk sends
+                        names[0x1001] = b"Kick Out\x00"
+                        names.update({0x1080 + i: b"\x04" for i in range(128)})
+                        c.sendall(D.f1(6, 0x18, 0x1a, 0x18, b"\x00\x00\x01\x00") + D.f1(6, 0x18, 0x1a, 0x1b, dump(names)))
         except OSError:
             pass
         finally:
@@ -94,6 +101,9 @@ def test_frames_match_the_consoles_own_app():
         "000000000053010000100000001000000000a700ff000010e7000010e70000000e00ff000010f7000010f70000004000ff"
         "00001167000011670000000100ff00001169000011690000000f00ff00001179000011790000001800ff"
         "00001197000011970000000900ff" "f8")
+    # and the names: 21 bytes of request, one short message
+    assert [(f, p, d.hex()) for f, p, d in D.dump_request(D.H_NAMES, D.NAME_RANGES)] == [
+        (0xFFFFFFFF, 0x17, "000000000018010000100000001000000000010000ff"), (0x18, 0x18, "00000100")]
     assert [(f, p, d.hex()) for f, p, d in D.dump_request()[1:]] == [
         (0x53, 0x18, "000000" + x) for x in ("a7", "0e", "40", "01", "0f", "18", "09")]
 
@@ -101,7 +111,8 @@ def test_frames_match_the_consoles_own_app():
 def test_reads_the_patch_and_sends_only_the_plan(home):
     r = Rack()
     out = D.read_vsc_patch("127.0.0.1", port=r.port)
-    assert out["map"] == [{"port": 75, "input": 1}, {"port": 76, "input": 2}, {"port": 121, "input": 53}]
+    assert out["map"] == [{"port": 75, "input": 1, "name": "KI"}, {"port": 76, "input": 2, "name": "Kick Out"},
+                          {"port": 121, "input": 53, "name": ""}]
     assert "V2.12" in out["ident"] and out["notes"] == []
     time.sleep(0.3)
     sent, _ = D.parse(bytes(r.got))
