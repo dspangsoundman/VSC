@@ -306,3 +306,28 @@ def test_all():
         f()
     check(48000)
     check(96000)
+
+
+def test_dlive_settings_and_read_guard(tmp_path, monkeypatch):
+    monkeypatch.setenv("VSC_HOME", str(tmp_path))
+    for bad in ("example.com", "8.8.8.8", "::1"):
+        ok, msg = R.settings_update({"dlive": {"host": bad}})
+        assert not ok
+    monkeypatch.setattr(R, "save_cfg", lambda up: None)
+    monkeypatch.setattr(R, "log", lambda *a, **k: None)
+    monkeypatch.setitem(R.cfg, "dlive", {"host": "", "first_port": 0})
+    assert R.dlive_read()[0] == 400                                   # no address yet
+    assert R.settings_update({"dlive": {"host": " 192.168.1.70 ", "first_port": 75}})[0]
+    assert R.cfg["dlive"] == {"host": "192.168.1.70", "first_port": 75}
+    called = []
+    monkeypatch.setattr(R.dlive, "read_vsc_patch", lambda host: called.append(host) or {"ident": "x V2.12", "map": [], "notes": []})
+    monkeypatch.setitem(R.st, "state", "recording")
+    assert R.dlive_read()[0] == 409 and not called                    # never while recording
+    monkeypatch.setitem(R.st, "state", "idle")
+    assert R.dlive_read()[0] == 200 and called == ["192.168.1.70"]
+
+    def fail(host):
+        raise R.dlive.Failed("no answer", sent=True)
+    monkeypatch.setattr(R.dlive, "read_vsc_patch", fail)
+    code, body = R.dlive_read()
+    assert code == 409 and "no answer" in body["detail"]

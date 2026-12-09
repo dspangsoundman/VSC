@@ -55,7 +55,7 @@ function load(){
   });
 }
 
-var ICON={"1": ["cyan", "<path d=\"M4 10v0M7 6v8M10 3v14M13 7v6M16 9v2\"/>"], "2": ["violet", "<path d=\"M4 5h12M4 10h12M4 15h12\"/><circle cx=\"7\" cy=\"5\" r=\"1.4\"/><circle cx=\"13\" cy=\"10\" r=\"1.4\"/><circle cx=\"8\" cy=\"15\" r=\"1.4\"/>"], "3": ["blue", "<rect x=\"3\" y=\"4\" width=\"14\" height=\"10\" rx=\"2\"/><path d=\"M7 17h6\"/>"], "4": ["green", "<rect x=\"4\" y=\"4\" width=\"12\" height=\"13\" rx=\"2\"/><path d=\"M7 2v4M13 2v4M7 10h6M7 13h4\"/>"], "5": ["gold", "<path d=\"M3 6h14v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z\"/><path d=\"M3 6l2-3h10l2 3M8 10h4\"/>"], "6": ["orange", "<circle cx=\"10\" cy=\"10\" r=\"7\"/><path d=\"M10 6v4l3 2\"/>"]};
+var ICON={"1": ["cyan", "<path d=\"M4 10v0M7 6v8M10 3v14M13 7v6M16 9v2\"/>"], "2": ["violet", "<path d=\"M4 5h12M4 10h12M4 15h12\"/><circle cx=\"7\" cy=\"5\" r=\"1.4\"/><circle cx=\"13\" cy=\"10\" r=\"1.4\"/><circle cx=\"8\" cy=\"15\" r=\"1.4\"/>"], "3": ["blue", "<rect x=\"3\" y=\"4\" width=\"14\" height=\"10\" rx=\"2\"/><path d=\"M7 17h6\"/>"], "4": ["green", "<rect x=\"4\" y=\"4\" width=\"12\" height=\"13\" rx=\"2\"/><path d=\"M7 2v4M13 2v4M7 10h6M7 13h4\"/>"], "5": ["gold", "<path d=\"M3 6h14v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z\"/><path d=\"M3 6l2-3h10l2 3M8 10h4\"/>"], "7": ["red", "<rect x=\"3\" y=\"5\" width=\"14\" height=\"10\" rx=\"2\"/><path d=\"M6 8v4M9 8v4M12 8v4M15 9v0\"/>"], "6": ["orange", "<circle cx=\"10\" cy=\"10\" r=\"7\"/><path d=\"M10 6v4l3 2\"/>"]};
 function card(n,done,title,body){var ic=ICON[n];return '<section class="glass card"><div class="row c"><span class="tile" data-hue="'+ic[0]+'"><svg class="i" viewBox="0 0 20 20">'+ic[1]+'</svg></span><h2 class="grow">'+title+'</h2>'+(done?'<span class="st ok"><span class="dot"></span>Set up</span>':'')+'</div>'+body+'</section>';}
 
 function draw(){var c=S.cfg,h='';if(!c) return;
@@ -86,6 +86,23 @@ function draw(){var c=S.cfg,h='';if(!c) return;
     +'<div class="row"><label class="fld"><span>Presets</span><select class="inp" id="presel"><option value="">Choose a preset</option>'+pre.map(function(k){return '<option>'+esc(k)+'</option>';}).join('')+'</select></label>'
     +'<button class="btn" data-preload>Load</button><button class="btn btn-danger" data-predel>Delete</button>'
     +'<label class="fld"><span>Save the map as</span><input class="inp" id="prename" placeholder="e.g. Full band" value="'+esc(S.presetName)+'"></label><button class="btn" data-presave>Save preset</button></div>');
+  /* 2b dLive (experimental) */
+  var dl=c.dlive||{},R=S.dl,first=+(S.dlFirst||dl.first_port||0);
+  if(R&&R.map&&R.map.length&&!first) first=R.map.reduce(function(a,r){return Math.min(a,r.port);},9999);
+  var ic7=ICON["7"],dlrows='';
+  if(R&&R.map) R.map.forEach(function(r){var ch=r.port-first+1;dlrows+='<tr><td class="ch">'+(ch>=1?'VSC '+ch:'–')+'</td><td>'+r.port+'</td><td>'+r.input+'</td><td>'+esc(r.name)+'</td></tr>';});
+  h+='<section class="glass card"><div class="row c"><span class="tile" data-hue="'+ic7[0]+'"><svg class="i" viewBox="0 0 20 20">'+ic7[1]+'</svg></span><h2 class="grow">Read the map from a dLive <span class="sub small">(optional)</span></h2><span class="st warn"><span class="dot"></span>Experimental</span></div>'
+    +'<div class="note wait"><div><b>Experimental. Read this first.</b> This asks an Allen &amp; Heath dLive MixRack directly for its virtual soundcheck patch and channel names, in the way the console’s own remote apps do. It is not made, supported or approved by Allen &amp; Heath. It has been tried on one dLive, on firmware V2.12, and will not read from any other firmware. It only reads and changes nothing on the console. Even so, a MixRack that receives messages it does not like can shut off its network control until it is power cycled, so <b>never use this during a service or rehearsal</b>. Typing the map by hand above always works.</div></div>'
+    +'<div class="row"><label class="fld grow"><span>MixRack address</span><input class="inp" id="dlhost" placeholder="192.168.1.70" value="'+esc(dl.host||'')+'"></label>'
+    +'<button class="btn btn-primary" data-save="dlive">Save</button></div>'
+    +(dl.hold?'<div class="note err"><div><b>On hold.</b> The last attempt failed: '+esc(dl.hold.reason||'')+' Check that the console and its other remote apps still work before trying again.</div><button class="btn btn-danger" data-dlclear>Clear the hold</button></div>'
+      :dl.host?(S.dlAsk?'<div class="confirm sheet">Connect to the console at '+esc(dl.host)+' now? Only when nothing live depends on it.<button class="btn btn-primary" data-dlread="yes">Connect and read</button><button class="btn" data-dlread="no">Not now</button></div>'
+                       :'<div class="row c"><button class="btn" data-dlread="ask"'+(S.dlBusy?' disabled':'')+'>'+(S.dlBusy?'Reading…':'Read from the console')+'</button><span class="msg" id="m-dlive"></span></div>'):'')
+    +(R&&R.map?'<p class="hint">'+esc(R.ident)+' · '+R.map.length+' ports patched'+(R.notes&&R.notes.length?' · '+esc(R.notes.join('; ')):'')+'. A stereo channel uses two inputs, and the console keeps an old name on the second one: check those names.</p>'
+        +'<div class="row"><label class="fld" style="width:16rem"><span>Console port that is recorded channel 1</span><input class="inp" id="dlfirst" type="number" min="1" max="512" value="'+first+'"></label><button class="btn" data-dlfirst>Renumber</button></div>'
+        +'<div class="maptable well"><table><thead><tr><th>Recorded</th><th>Console port</th><th>Input</th><th>Name</th></tr></thead><tbody>'+dlrows+'</tbody></table></div>'
+        +'<div class="row c"><button class="btn btn-primary" data-dluse>Put these in the channel map</button><span class="sub">Nothing is saved until you press Save map.</span></div>':'')
+    +'</section>';
   /* 3 ProPresenter */
   h+=card(3,!!c.propresenter,'ProPresenter <span class="sub small">(optional)</span>',
     '<p class="hint">Marks songs and slides in each recording, and can stop a scheduled recording at the end of the service. In ProPresenter: <b>Settings › Network</b>, turn on <b>Enable Network</b>, and note the address and port shown there.</p>'
@@ -132,9 +149,21 @@ function save(id,body){return api('POST','/api/settings',body).then(function(c){
 
 document.addEventListener('click',function(ev){var T=ev.target,b;
   if((b=T.closest('[data-go]'))){location.href=b.getAttribute('data-go');return;}
+  if((b=T.closest('[data-dlread]'))){var a=b.getAttribute('data-dlread');
+    if(a==='ask'){S.dlAsk=true;draw();return;}
+    S.dlAsk=false;if(a==='no'){draw();return;}
+    S.dlBusy=true;draw();
+    api('POST','/api/dlive/read').then(function(r){S.dlBusy=false;S.dl=r;S.dlFirst=0;draw();toast('Read from the console');})
+      .catch(function(e){S.dlBusy=false;load().then(function(){msg('m-dlive',false,e.message);});});return;}
+  if(T.closest('[data-dlclear]')){api('POST','/api/dlive/clear').then(function(c){S.cfg=c;draw();});return;}
+  if(T.closest('[data-dlfirst]')){S.dlFirst=+val('dlfirst')||0;draw();return;}
+  if(T.closest('[data-dluse]')){var f=+val('dlfirst')||1,m=[];S.dl.map.forEach(function(r){var ch=r.port-f+1;if(ch>=1) m.push({ch:ch,console:String(r.input),name:r.name||''});});
+    S.cfg.channel_map=m;S.cfg.dlive.first_port=f;api('POST','/api/settings',{dlive:{host:S.cfg.dlive.host,first_port:f}}).catch(function(){});
+    draw();msg('m-map',true,'Filled from the console: check it, then press Save map');toast('Channel map filled. Not saved yet.');return;}
   if((b=T.closest('[data-save]'))){var w=b.getAttribute('data-save');
     if(w==='audio') return save('audio',{device:val('dev'),channels:+val('chs')||0});
     if(w==='map') return save('map',{channel_map:readMap()});
+    if(w==='dlive') return save('dlive',{dlive:{host:val('dlhost'),first_port:(S.cfg.dlive||{}).first_port||0}});
     if(w==='pp') return save('pp',{propresenter:val('pp'),song_path_contains:val('songs')});
     if(w==='archive') return save('archive',{archive_path:val('apath'),archive_url:val('aurl'),archive_cap_gb:+val('acap')||0});
     if(w==='pco'){var t=[];document.querySelectorAll('[data-type]').forEach(function(e){if(e.getAttribute('aria-pressed')==='true') t.push({id:e.getAttribute('data-type'),name:e.getAttribute('data-tname')});});return save('pco',{pco:{service_types:t}});}

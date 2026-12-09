@@ -47,11 +47,26 @@ If you downloaded the app instead of building it, macOS blocks it the first time
 ## How setup works
 
 1. **Audio engine.** Pick the audio device and how many channels to record. VSC reads the sample rate from the device and never changes it, so it can't disturb a system already running on it.
-2. **Channel map.** For each recorded channel, the console channel that feeds it and its name ("VSC 1 = channel 24, Kick In"). Save maps as presets.
+2. **Channel map.** For each recorded channel, the console channel that feeds it and its name ("VSC 1 = channel 24, Kick In"). Save maps as presets. On a dLive the map can be read from the console ([experimental](#reading-the-map-from-a-dlive-experimental)).
 3. **ProPresenter.** Enter the ProPresenter computer's address and port, with Network API turned on in ProPresenter's settings. Press Test.
 4. **Planning Center (optional).** Paste a Personal Access Token (Application ID and secret) from your Planning Center account, new or one you already have, and pick your service type. Each recording is then linked to that day's plan: the song list and who was on the team. VSC only reads from Planning Center.
 5. **Archive.** Choose the NAS share or disk. Each finished recording is copied there and checked file by file before it leaves the Mac.
 6. **Schedule.** Record automatically at service times, or by hand from the page.
+
+## Reading the map from a dLive (experimental)
+
+If your console is an Allen & Heath dLive, Setup has an optional panel that asks the MixRack directly for its virtual soundcheck patch and channel names and offers them as your channel map. Enter the MixRack's IP address, press **Read from the console**, check the result, then **Put these in the channel map** and **Save map**.
+
+**This is experimental. Read this before using it.**
+
+- It is not made, supported or approved by Allen & Heath. It talks to the MixRack the way the console's own remote apps do when they connect, and it only reads: nothing on the console is changed.
+- It has been tried on one dLive, on firmware **V2.12**. On any other firmware it says goodbye without reading.
+- A MixRack that receives messages it does not like can shut off its network control until it is power cycled. So: **never during a service or rehearsal**, and expect that you might have to power cycle the MixRack.
+- It makes one attempt and never retries. If an attempt fails after talking to the console, the panel goes **on hold** until you have checked the console and cleared the hold.
+- Every byte sent and received is saved under `dlive-sessions/` in VSC's folder. If something goes wrong, that file is what to send with a report.
+- A stereo channel uses two inputs, and the console keeps an old name on the second one. Check those names after reading.
+
+Typing or pasting the map by hand always works and needs none of this.
 
 ## License
 

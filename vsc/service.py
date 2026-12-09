@@ -39,6 +39,7 @@ import numpy as np
 import soundfile as sf
 
 from vsc import keychain, offload, pco
+from vsc import dlive
 from vsc.player import Converter, Reader, Regions
 from vsc.session import Session, db
 
@@ -61,6 +62,7 @@ DEFAULTS = {
     "channel_map": [],         # [{"ch": 1, "console": "24", "name": "Kick In"}]
     "map_presets": {},         # {"Sunday band": [...same rows...]}
     # offload: finished sessions go to the archive while the recorder is idle
+    "dlive": {"host": "", "first_port": 0},   # EXPERIMENTAL: read the patch from a dLive MixRack (vsc/dlive.py)
     "archive_path": None,      # e.g. "/Volumes/Recordings"; None = offload is off
     "archive_url": None,       # e.g. "smb://user@nas/Recordings": mounted from the keychain if the path is missing
     "archive_must_be_mount": True,   # refuse a plain local folder at archive_path (a share that is not mounted)
@@ -650,10 +652,11 @@ def pco_thread():
 
 
 def settings_view():
-    out = {k: cfg.get(k) for k in ("device", "channels", "channel_map", "map_presets", "archive_path", "archive_url",
+    out = {k: cfg.get(k) for k in ("device", "channels", "channel_map", "map_presets", "dlive", "archive_path", "archive_url",
                                    "archive_cap_gb", "auto", "propresenter", "song_path_contains", "port", "silent_db",
                                    "segment_min", "min_free_gb", "exclusive_with")}
     out["pco"] = dict(cfg.get("pco") or {}, token_set=pco_ready())     # never the token itself
+    out["dlive"] = dict(out.get("dlive") or {"host": "", "first_port": 0}, hold=dlive.latch())
     out["home"] = HOME
     return out
 
@@ -703,6 +706,9 @@ def settings_update(b):
             t = (b["pco"] or {}).get("service_types") or []
             up["pco"] = {"service_types": [{"id": str(x.get("id")), "name": str(x.get("name") or "")[:80]}
                                            for x in t if isinstance(x, dict) and str(x.get("id") or "").isdigit()][:10]}
+        if "dlive" in b:
+            d = b["dlive"] or {}
+            up["dlive"] = {"host": dlive_host(d.get("host")), "first_port": max(0, min(512, int(d.get("first_port") or 0)))}
         if "exclusive_with" in b:
             up["exclusive_with"] = [str(u)[:200] for u in b["exclusive_with"] or [] if str(u).startswith("http")][:5]
     except (TypeError, ValueError) as e:
@@ -716,6 +722,36 @@ def settings_update(b):
     if "pco" in up:
         pco_wake.set()
     return True, "saved"
+
+
+def dlive_host(v):
+    """A MixRack address as typed: empty, or an IPv4 address on a private network."""
+    v = str(v or "").strip()
+    if not v:
+        return ""
+    try:
+        ip = ipaddress.ip_address(v)
+    except ValueError:
+        raise ValueError("the MixRack address must be an IP address, like 192.168.1.70")
+    if ip.version != 4 or not ip.is_private:
+        raise ValueError("the MixRack address must be on your own network")
+    return str(ip)
+
+
+def dlive_read():
+    """One read-only session with the MixRack in Settings. (http status, body)."""
+    host = (cfg.get("dlive") or {}).get("host")
+    if not host:
+        return 400, {"detail": "enter the MixRack's address and save it first"}
+    if st["state"] != "idle" or pl["state"] != "stopped":
+        return 409, {"detail": "stop recording and playback before reading from the console"}
+    try:
+        r = dlive.read_vsc_patch(host)
+    except dlive.Failed as e:
+        log("dlive_read", ok=False, sent=e.sent, msg=str(e))
+        return 409, {"detail": str(e), "hold": dlive.latch()}
+    log("dlive_read", ok=True, ports=len(r["map"]), ident=r["ident"])
+    return 200, {"ok": True, "ident": r["ident"], "map": r["map"], "notes": r["notes"]}
 
 
 def run_test(what, b):
@@ -1492,6 +1528,12 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/settings":
             ok, msg = settings_update(body)
             return self._send(200 if ok else 400, {"ok": ok, "detail": msg, **settings_view()})
+        if self.path == "/api/dlive/read":
+            return self._send(*dlive_read())
+        if self.path == "/api/dlive/clear":
+            dlive.clear_latch()
+            log("dlive_hold_cleared")
+            return self._send(200, {"ok": True, **settings_view()})
         if self.path == "/api/test":
             ok, msg = run_test(str(body.get("what") or ""), body)
             return self._send(200, {"ok": ok, "detail": msg})

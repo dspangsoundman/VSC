@@ -48,3 +48,11 @@ macOS first (the parent runs on macOS with SoundGrid). macOS gives silence to au
 ## Repo
 
 LEFC Git `lefc/vsc` (primary, private), push-mirrored to GitHub `dspangsoundman/VSC`. Licence PolyForm Noncommercial 1.0.0.
+
+## dLive reader (experimental)
+
+`vsc/dlive.py` opens one short read-only session with a dLive MixRack (TCP 51321) and returns the virtual soundcheck patch (port → input) with the input names. The session is a short part of what the console maker's editor sends at connect, in the same order: hello, find "DR Box Identification" and read its name, find "Channel Mapper" and ask for its state, find "Input Channel Name Colour Manager" and ask for its state, goodbye. The request bytes are pinned in `tests/test_dlive.py`; change them only against a capture of the console's own apps.
+
+Rules built into the module, because a MixRack that gets malformed messages can lock its network control until power cycled: one attempt per call and no retry; stop at the first unexpected answer and send nothing more; a failure after anything was sent writes `dlive-latch.json` and every later call refuses until it is cleared; the state requests are only sent to firmware in `KNOWN_FIRMWARE`; 30 s between attempts; every byte logged to `dlive-sessions/`. The service adds: the address must be a private IPv4 address, and no read while recording or playing. Not read yet: which inputs are stereo (the second slot of a pair keeps a stale name).
+
+First live reads: 2026-12-09, dLive on V2.12, patch then patch + names, 7–8 ms each, no effect on the console's other clients.
