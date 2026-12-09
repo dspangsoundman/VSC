@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VSC · Meters</title>
+<link rel="stylesheet" href="/v3.css">
+<style>
+main{max-width:92rem;margin:0 auto;padding:18px 18px 5rem;display:flex;flex-direction:column;gap:14px}
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{margin:0;font-size:22px;line-height:28px;font-weight:700;letter-spacing:-.01em}
+.grow{flex:1;min-width:0}.sub{color:var(--text2);font-size:13px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.confirm{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(4.9rem,1fr));gap:8px}
+.strip{display:flex;flex-direction:column;align-items:center;gap:5px;padding:9px 5px 8px;border-radius:var(--r-row);min-width:0}
+.strip .nm{width:100%;height:2.3em;line-height:1.15;font-weight:650;font-size:12.5px;text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.strip .nm.none{color:var(--text3);font-weight:500}
+.strip .db{font-size:11.5px;color:var(--text2);font-variant-numeric:tabular-nums;height:1.2em}
+.strip.hot .db{color:var(--danger);font-weight:700}
+.strip .n{font-weight:700;font-size:15px;font-variant-numeric:tabular-nums;color:var(--text2);line-height:1}
+.strip .n small{font-size:9.5px;font-weight:650;color:var(--text3);letter-spacing:.04em;margin-right:3px}
+.strip .pt{font-size:10.5px;color:var(--text3);text-align:center;line-height:1.3;height:2.6em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.strip.quiet .n,.strip.quiet .nm{opacity:.62}
+.bar{position:relative;width:14px;height:11rem;border-radius:7px;overflow:hidden;background:var(--well);box-shadow:var(--sunk)}
+.bar i{position:absolute;inset:0;background:linear-gradient(0deg,#2fbf71 0,#2fbf71 62%,#e0b43c 78%,#e5484d 96%);clip-path:inset(100% 0 0 0);transition:clip-path .09s linear}
+.bar b{position:absolute;left:0;right:0;height:2px;background:var(--text);opacity:.75;bottom:0;transition:bottom .09s linear}
+.bar u{position:absolute;left:0;right:0;height:1px;background:var(--text3);opacity:.35}
+.bar u.sil{background:var(--accent);opacity:.9;height:2px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%) translateY(8px);padding:9px 16px;border-radius:var(--r-full);font-weight:600;font-size:13px;opacity:0;transition:opacity .2s,transform .22s var(--ease);pointer-events:none}
+#toast.show{opacity:1;transform:translateX(-50%)}
+</style>
+</head>
+<body class="backdrop">
+<main>
+<header><h1>Meters</h1><span id="status"></span><span class="grow"></span>
+<button class="chip" id="fmap" data-f="map" aria-pressed="false">Mapped channels only</button>
+<button class="chip" id="fsig" data-f="sig" aria-pressed="false">With signal only</button>
+<button class="btn" data-go="/settings">Setup</button><button class="btn" data-go="/">Back to the recorder</button></header>
+<p class="hint">Live input levels for line checks and patch checks. Nothing is recorded here: VSC only listens while this page is open. The coloured line on each meter is the silence threshold from Setup: a channel that stays below it is not kept in a recording. Each strip shows the recorded channel, the console channel that feeds it and its name, as set in the channel map.</p>
+<div id="dl"></div>
+<div id="note"></div>
+<div id="grid"></div>
+</main>
+<div id="toast" class="glass float"></div>
+<script>
+var S={d:null,sig:'',hold:{},f:{map:false,sig:false},first:true,ask:false,busy:false,err:''};
+function $(id){return document.getElementById(id);}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function api(m,p,b){return fetch(p,{method:m,headers:b?{'Content-Type':'application/json'}:{},body:b?JSON.stringify(b):undefined})
+  .then(function(r){return r.json().then(function(j){if(!r.ok) throw new Error(j.detail||('HTTP '+r.status));return j;});});}
+function toast(t){var e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(S.tt);S.tt=setTimeout(function(){e.classList.remove('show');},2800);}
+var LO=-72;
+function pct(db){return Math.max(0,Math.min(100,(db-LO)/(0-LO)*100));}
+
+function build(d){
+  var h='';d.rows.forEach(function(r){
+    h+='<div class="strip glass" data-ch="'+r.ch+'" title="'+esc((r.name||'not in the channel map')+' · VSC '+r.ch+(r.console?' · console ch '+r.console:'')+(r.port?' · port '+r.port:''))+'">'
+      +'<div class="nm'+(r.name?'':' none')+'">'+esc(r.name||'–')+'</div>'
+      +'<div class="bar"><u style="bottom:'+pct(-18)+'%"></u><u style="bottom:'+pct(-6)+'%"></u><i></i><u class="sil" style="bottom:'+pct(d.silent_db)+'%"></u><b></b></div><div class="db">–</div>'
+      +'<div class="n"><small>VSC</small>'+r.ch+'</div>'
+      +'<div class="pt">'+(r.console?'ch '+esc(r.console):'&nbsp;')+'<br>'+(r.port?'port '+r.port:'&nbsp;')+'</div></div>';});
+  $('grid').innerHTML=h;S.els={};
+  document.querySelectorAll('.strip').forEach(function(e){S.els[e.getAttribute('data-ch')]={e:e,i:e.querySelector('i'),b:e.querySelector('b'),db:e.querySelector('.db')};});
+}
+function dlbox(d){
+  var x=d.dlive||{},h='';
+  if(x.set){
+    if(x.hold) h='<div class="note err"><div><b>Reading from the console is on hold.</b> The last attempt failed: '+esc(x.hold.reason||'')+' Clear the hold in Setup once the console is confirmed fine.</div></div>';
+    else if(S.ask) h='<div class="note wait"><div><b>Experimental.</b> This connects to the dLive MixRack, reads its virtual soundcheck patch and channel names, and replaces the channel map with them. It only reads from the console. Not during a service or rehearsal.</div><span class="confirm"><button class="btn btn-primary" data-dl="yes">Connect and read</button><button class="btn" data-dl="no">Not now</button></span></div>';
+    else h='<div class="row"><button class="btn" data-dl="ask"'+(S.busy||d.state!=='idle'||d.playing?' disabled':'')+'>'+(S.busy?'Reading…':'Pull live VSC patch from dLive')+'</button><span class="st warn"><span class="dot"></span>Experimental</span>'+(d.state!=='idle'||d.playing?'<span class="sub">Available when not recording or playing.</span>':'')+(S.err?'<span class="sub" style="color:var(--danger)">'+esc(S.err)+'</span>':'')+'</div>';
+  }
+  var k=h;if(k!==S.dlh){S.dlh=k;$('dl').innerHTML=h;}
+}
+function show(d){
+  S.d=d;
+  var sig=d.rows.map(function(r){return r.ch+'|'+r.console+'|'+r.name+'|'+r.port;}).join(';')+'#'+d.silent_db;
+  if(sig!==S.sig){S.sig=sig;build(d);
+    if(S.first){S.first=false;if(d.rows.some(function(r){return r.name||r.console;})){S.f.map=true;$('fmap').setAttribute('aria-pressed','true');}}}
+  var live=0,now=Date.now();
+  d.rows.forEach(function(r){var el=S.els[r.ch];if(!el) return;var v=d.on&&d.peaks_db.length>=r.ch?d.peaks_db[r.ch-1]:null;
+    var has=v!==null&&v>d.silent_db;if(has) live++;
+    var hd=S.hold[r.ch];if(v!==null&&(!hd||v>=hd.v||now-hd.t>1500)){hd=S.hold[r.ch]={v:v,t:now};}
+    el.i.style.clipPath='inset('+(100-(v===null?0:pct(v)))+'% 0 0 0)';
+    el.b.style.bottom='calc('+(hd&&v!==null?pct(hd.v):0)+'% - 1px)';el.b.style.display=hd&&v!==null&&hd.v>LO?'':'none';
+    el.db.textContent=v===null?'–':(hd.v<=LO?'–':hd.v.toFixed(0));
+    el.e.classList.toggle('hot',!!hd&&v!==null&&hd.v>=-1);el.e.classList.toggle('quiet',!has);
+    var hide=(S.f.map&&!(r.name||r.console))||(S.f.sig&&!has);el.e.style.display=hide?'none':'';});
+  $('status').innerHTML=d.on?'<span class="st ok"><span class="dot"></span>'+(d.state==='recording'?'Recording · ':'Listening · ')+live+' of '+d.channels+' with signal · '+(d.rate/1000)+' kHz</span>'
+    :'<span class="st warn"><span class="dot"></span>Not listening</span>';
+  var n=d.error?'<div class="note '+(d.playing?'wait':'err')+'"><div>'+esc(d.error)+(d.playing?'':' Check the audio device in Setup.')+'</div></div>':'';
+  if(n!==S.nh){S.nh=n;$('note').innerHTML=n;}
+  dlbox(d);
+}
+function poll(){if(document.hidden){setTimeout(poll,500);return;}
+  api('GET','/api/meters').then(function(d){show(d);setTimeout(poll,d.on?100:1000);}).catch(function(){$('status').innerHTML='<span class="st err"><span class="dot"></span>VSC is not answering</span>';setTimeout(poll,2000);});}
+document.addEventListener('click',function(ev){var T=ev.target,b;
+  if((b=T.closest('[data-go]'))){location.href=b.getAttribute('data-go');return;}
+  if((b=T.closest('[data-f]'))){var k=b.getAttribute('data-f');S.f[k]=!S.f[k];b.setAttribute('aria-pressed',String(S.f[k]));if(S.d) show(S.d);return;}
+  if((b=T.closest('[data-dl]'))){var a=b.getAttribute('data-dl');S.err='';
+    if(a==='ask'){S.ask=true;dlbox(S.d);return;}
+    S.ask=false;if(a==='no'){dlbox(S.d);return;}
+    S.busy=true;dlbox(S.d);
+    api('POST','/api/dlive/read',{apply:true}).then(function(r){S.busy=false;toast('Channel map set from the console: '+(r.applied||0)+' channels');})
+      .catch(function(e){S.busy=false;S.err=e.message;});return;}
+});
+poll();
+</script>
+</body>
+</html>

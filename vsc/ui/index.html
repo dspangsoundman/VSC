@@ -420,7 +420,7 @@ function render(){
 }
 function skeleton(v){
   if(v==='browse') return '<div class="cols"><div class="col l"><label class="search">'+IC.search+'<input id="q" placeholder="Search people, positions, tags, dates" autocomplete="off" value="'+esc(S.q)+'" aria-label="Search sessions"></label>'
-    +'<div id="hits" class="list"></div><div class="bar foot"><button class="rec grow" data-rec><i></i>Record</button><button id="setbtn" data-settings aria-label="Settings">Settings</button></div></div>'
+    +'<div id="hits" class="list"></div><div class="bar foot"><button class="rec grow" data-rec><i></i>Record</button><button data-meters>Meters</button><button id="setbtn" data-settings aria-label="Settings">Settings</button></div></div>'
     +'<div class="col" id="mid"></div><div class="prev" id="prev"></div></div>';
   if(v==='rec') return '<div class="cols"><div class="col l scroll" id="rmeta"></div><div class="col" id="rmid"></div><div class="prev" id="rright"></div></div>';
   return '<div class="settings"><div class="wrap" id="set"></div></div>';
@@ -521,7 +521,7 @@ function clock12(hm){var p=String(hm||'').split(':'),h=+p[0],m=+p[1];if(isNaN(h)
 /* settings: levels, schedule, archive, recorder facts. No transport here. */
 function drawSettings(){
   var st=S.st,o=st.offload||{},au=st.auto||{},pp=st.propresenter||{},recNow=st.state==='recording'||st.state==='closing',r=st.recording||{},su=st.setup||{};
-  var h='<div class="bar"><button data-back>'+(recNow?'Back to the recording':'Back to the sessions')+'</button><span class="grow"></span><button data-setup>Setup</button><h1 style="font-size:var(--fs-xl)">Settings</h1></div>';
+  var h='<div class="bar"><button data-back>'+(recNow?'Back to the recording':'Back to the sessions')+'</button><span class="grow"></span><button data-meters>Meters</button><button data-setup>Setup</button><h1 style="font-size:var(--fs-xl)">Settings</h1></div>';
   var errs=[];if(st.error) errs.push('Recorder: '+st.error);if(o.state==='failing') errs.push('Copying to the archive is failing: '+(o.last_error||'no reason given'));if(o.over_cap) errs.push('The archive is over its size cap and the kept sessions alone fill it: nothing can be removed.');
   h+=errs.map(function(e){return '<div class="card errline">'+esc(e)+'</div>';}).join('');
   /* input levels */
@@ -530,7 +530,7 @@ function drawSettings(){
     mh+='<div class="m'+(d>-6?' hot':'')+(d<=-60?' none':'')+'" title="channel '+(i+1)+(nm?' '+esc(nm):'')+': '+d.toFixed(0)+' dB"><div class="bar"><b style="height:'+pct.toFixed(0)+'%"></b></div><span class="num">'+(i+1)+'</span><span class="nm">'+esc(nm)+'</span></div>';});
   var nline=su.mapped?su.mapped+' channels named in the channel map.':'No channel names yet: fill in the channel map in Setup.';
   h+='<div class="card"><div class="bar"><div class="lbl grow">Input levels</div>'+(recNow?'<span class="sub">'+live+' of '+(st.peaks_db||[]).length+' channels have signal</span>':'')+'</div>'
-    +(recNow?'<div class="meters">'+mh+'</div>':'<div class="sub" style="margin-top:.4rem">Shown while recording.</div>')
+    +(recNow?'<div class="meters">'+mh+'</div>':'<div class="sub" style="margin-top:.4rem">Shown while recording. For a line check without recording, open <a href="/meters" style="color:inherit">Meters</a>.</div>')
     +'<div class="'+(su.mapped?'sub':'warnline')+'" style="margin-top:.5rem">'+esc(nline)+'</div></div>';
   h+='<div class="sgrid">';
   /* automatic recording */
@@ -620,6 +620,7 @@ document.addEventListener('click',function(e){
   if(T.closest('[data-levels]')){S.recSettings=true;return render();}
   /* settings */
   if(T.closest('[data-back]')){S.recSettings=false;S.view='browse';return render();}
+  if(T.closest('[data-meters]')){location.href='/meters';return;}
   if(T.closest('[data-setup]')){location.href='/settings';return;}
   if(T.closest('[data-settings]')){S.view='settings';return render();}
   if((el=T.closest('[data-auto]'))){var on=el.dataset.auto==='1';post('/api/auto',{enabled:on}).then(function(){toast(on?'Automatic recording is on.':'Automatic recording is off.','ok');return refresh();}).catch(fail);return;}

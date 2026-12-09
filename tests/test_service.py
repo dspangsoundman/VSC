@@ -383,3 +383,39 @@ def test_archive_folder_choice(tmp_path, monkeypatch):
         assert "not the folder chosen" in str(e)
     assert R.same_computer("127.0.0.1", "192.168.1.5") and R.same_computer("192.168.1.5", "192.168.1.5")
     assert not R.same_computer("192.168.1.9", "192.168.1.5")
+
+
+def test_meters_and_dlive_apply(tmp_path, monkeypatch):
+    saved = {}
+    monkeypatch.setattr(R, "save_cfg", lambda up: saved.update(up))
+    monkeypatch.setattr(R, "log", lambda *a, **k: None)
+    monkeypatch.setitem(R.cfg, "channels", 4)
+    monkeypatch.setitem(R.cfg, "channel_map", [{"ch": 2, "console": "24", "name": "Kick"}])
+    monkeypatch.setitem(R.cfg, "dlive", {"host": "192.168.1.70", "first_port": 33})
+    opened = []
+    monkeypatch.setattr(R, "mon_open", lambda: (opened.append(1), R.mon.update(stream=object(), rate=48000.0, channels=4)))
+    monkeypatch.setattr(R, "mon_close", lambda: R.mon.update(stream=None))
+    R.mon.update(stream=None, retry_at=0.0)
+    R.mon["blocks"].clear()
+    m = R.meters()                                   # looking at the page starts listening
+    assert opened == [1] and m["on"] and m["peaks_db"] == []
+    R.mon["blocks"].append((R.time.time(), np.array([0.5, 0.0, 1.0, 0.1], dtype=np.float32)))
+    R.mon["blocks"].append((R.time.time(), np.array([0.1, 0.0, 0.5, 0.1], dtype=np.float32)))
+    R.mon["blocks"].append((R.time.time() - 5, np.array([1, 1, 1, 1], dtype=np.float32)))    # old: ignored
+    m = R.meters()
+    assert opened == [1] and m["peaks_db"] == [-6.0, -180.0, 0.0, -20.0]
+    assert m["rows"][1] == {"ch": 2, "console": "24", "name": "Kick", "port": 34} and len(m["rows"]) == 4
+    assert m["dlive"]["set"]
+    R.mon["last_poll"] = R.time.time() - 10           # nobody looking: stop listening
+    R.mon_tick()
+    assert R.mon["stream"] is None
+    monkeypatch.setitem(R.pl, "state", "playing")
+    m = R.meters()
+    assert not m["on"] and "playback" in m["error"] and opened == [1]
+    monkeypatch.setitem(R.pl, "state", "stopped")
+    monkeypatch.setattr(R.dlive, "read_vsc_patch", lambda host: {"ident": "x V2.12", "notes": [], "map": [
+        {"port": 33, "input": 1, "name": "Kick In"}, {"port": 35, "input": 9, "name": "Keys L"}, {"port": 20, "input": 3, "name": "x"}]})
+    code, body = R.dlive_read(apply=True)
+    assert code == 200 and body["applied"] == 2
+    assert saved["channel_map"] == [{"ch": 1, "console": "1", "name": "Kick In"}, {"ch": 3, "console": "9", "name": "Keys L"}]
+    R.mon["blocks"].clear()

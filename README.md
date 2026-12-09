@@ -53,6 +53,10 @@ If you downloaded the app instead of building it, macOS blocks it the first time
 5. **Where recordings are kept.** Press **Choose folder…** and pick a folder in Finder: on the Mac itself, on an external drive, or on a NAS share. Each finished recording is copied there and checked file by file before it is removed from where it was recorded. Leave it empty and recordings simply stay on the Mac.
 6. **Schedule.** Record automatically at service times, or by hand from the page.
 
+## Meters
+
+The **Meters** page shows a live level meter for every input, with its recorded channel number, the console channel that feeds it and its name, without recording anything. Use it for line checks and to confirm patching. VSC listens to the device only while the page is open. A line on each meter marks the silence threshold (Setup › Audio engine): a channel that stays below it during a recording is treated as having no input and is not kept. If a dLive MixRack is set in Setup, the page also has **Pull live VSC patch from dLive** (experimental), which replaces the channel map with what the console has now.
+
 ## If the port is taken
 
 VSC's page uses port 8770. If another program on the Mac already uses that port, the Mac app moves to the next free port by itself, tells you the new address, and remembers it. You can choose the port yourself at the bottom of Setup ("This page's address"); the change applies the next time VSC is opened. If VSC is already open, opening it again just shows its page.

@@ -33,7 +33,7 @@ td.con{width:9rem}td .inp{height:36px}
 </head>
 <body class="backdrop">
 <main id="app">
-<header><h1>VSC setup</h1><span class="grow"></span><button class="btn" data-go="/">Back to the recorder</button></header>
+<header><h1>VSC setup</h1><span class="grow"></span><button class="btn" data-go="/meters">Meters</button><button class="btn" data-go="/">Back to the recorder</button></header>
 <p class="hint">Each part saves on its own. Only the audio device is needed to record; the rest is optional.</p>
 <div id="cards"></div>
 </main>
@@ -68,8 +68,10 @@ function draw(){var c=S.cfg,h='';if(!c) return;
   h+=card(1,!!c.device,'Audio engine',
     '<p class="hint">VSC reads the sample rate from the device and never changes it, so it can’t disturb a program already using the same device.</p>'
     +'<div class="row"><label class="fld grow"><span>Device</span><select class="inp" id="dev">'+opts+'</select></label>'
-    +'<label class="fld" style="width:9rem"><span>Channels to record</span><input class="inp" id="chs" type="number" min="0" max="512" value="'+(c.channels||0)+'"></label></div>'
+    +'<label class="fld" style="width:9rem"><span>Channels to record</span><input class="inp" id="chs" type="number" min="0" max="512" value="'+(c.channels||0)+'"></label>'
+    +'<label class="fld" style="width:11rem"><span>Silence threshold (dB)</span><input class="inp" id="sildb" type="number" min="-120" max="0" step="1" value="'+(c.silent_db==null?-60:c.silent_db)+'"></label></div>'
     +'<p class="hint">Channels: 0 records every input the device has. Recording starts at channel 1.</p>'
+    +'<p class="hint">Silence threshold: a channel whose level never rises above this during a stretch of a recording counts as having no input, and its file for that stretch is not kept. −60 dB suits most systems. Lower it (for example −90) to keep very quiet channels; −120 keeps everything. The Meters page marks this level on every meter.</p>'
     +(S.devErr?'<div class="msg err">'+esc(S.devErr)+'</div>':'')
     +'<div class="row c"><button class="btn btn-primary" data-save="audio">Save</button><button class="btn" data-test="device">Test</button><span class="msg" id="m-audio"></span></div>');
   /* 2 channel map */
@@ -175,7 +177,7 @@ document.addEventListener('click',function(ev){var T=ev.target,b;
     S.cfg.channel_map=m;S.cfg.dlive.first_port=f;api('POST','/api/settings',{dlive:{host:S.cfg.dlive.host,first_port:f}}).catch(function(){});
     draw();msg('m-map',true,'Filled from the console: check it, then press Save map');toast('Channel map filled. Not saved yet.');return;}
   if((b=T.closest('[data-save]'))){var w=b.getAttribute('data-save');
-    if(w==='audio') return save('audio',{device:val('dev'),channels:+val('chs')||0});
+    if(w==='audio') return save('audio',{device:val('dev'),channels:+val('chs')||0,silent_db:val('sildb')===''?-60:+val('sildb')});
     if(w==='map') return save('map',{channel_map:readMap()});
     if(w==='port'){var pn=+val('port')||0,was=S.cfg.port;return save('port',{port:pn}).then(function(){if(S.cfg.port!==was){S.portSaved=true;draw();}});}
     if(w==='dlive') return save('dlive',{dlive:{host:val('dlhost'),first_port:(S.cfg.dlive||{}).first_port||0}});

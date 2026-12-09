@@ -841,8 +841,9 @@ def dlive_host(v):
     return str(ip)
 
 
-def dlive_read():
-    """One read-only session with the MixRack in Settings. (http status, body)."""
+def dlive_read(apply=False):
+    """One read-only session with the MixRack in Settings. (http status, body).
+    apply: also replace the channel map with what was read."""
     host = (cfg.get("dlive") or {}).get("host")
     if not host:
         return 400, {"detail": "enter the MixRack's address and save it first"}
@@ -853,8 +854,18 @@ def dlive_read():
     except dlive.Failed as e:
         log("dlive_read", ok=False, sent=e.sent, msg=str(e))
         return 409, {"detail": str(e), "hold": dlive.latch()}
-    log("dlive_read", ok=True, ports=len(r["map"]), ident=r["ident"])
-    return 200, {"ok": True, "ident": r["ident"], "map": r["map"], "notes": r["notes"]}
+    log("dlive_read", ok=True, ports=len(r["map"]), ident=r["ident"], apply=bool(apply))
+    out = {"ok": True, "ident": r["ident"], "map": r["map"], "notes": r["notes"]}
+    if apply and r["map"]:
+        d = cfg.get("dlive") or {}
+        first = int(d.get("first_port") or 0) or min(x["port"] for x in r["map"])
+        rows = clean_map([{"ch": x["port"] - first + 1, "console": str(x["input"]), "name": x.get("name") or ""}
+                          for x in r["map"] if x["port"] >= first])
+        up = {"channel_map": rows, "dlive": dict(d, first_port=first)}
+        cfg.update(up)
+        save_cfg(up)
+        out["applied"] = len(rows)
+    return 200, out
 
 
 def run_test(what, b):
@@ -1180,6 +1191,7 @@ def play_start(sid, position=0.0, loop=None, regions=None, cycle=True):
         busy = other_playing()
         if busy:
             return False, busy
+        mon_close()
         try:
             sdir, where = session_dir(sid)
             meta = _meta(os.path.join(sdir, "session.json"))
@@ -1295,9 +1307,93 @@ def play_stop():
     return True, pl["session"]
 
 
+# ---- meters -----------------------------------------------------------------------------
+# Levels for the Meters page. While recording they come from the recording's own stream. While
+# idle, looking at the page opens the device for listening only (same gentle settings as a
+# recording, nothing written); it closes a few seconds after the page stops asking.
+mon = {"stream": None, "blocks": collections.deque(maxlen=64), "last_poll": 0.0, "last_block": 0.0,
+       "rate": None, "channels": None, "error": None, "retry_at": 0.0}
+
+
+def mon_cb(indata, frames, tinfo, status):
+    now = time.time()
+    mon["last_block"] = now
+    mon["blocks"].append((now, np.abs(indata).max(axis=0)))
+
+
+def mon_close():
+    s, mon["stream"] = mon["stream"], None
+    if s is not None:
+        try:
+            s.stop()
+            s.close()
+        except Exception as e:
+            log("error", where="meters_close", msg=str(e))
+        mon["blocks"].clear()
+
+
+def mon_open():
+    """Call with the lock held, idle and not playing."""
+    import sounddevice as sd
+    name, channels, rate = find_device()
+    mon.update(rate=rate, channels=channels, last_block=time.time(), error=None)
+    mon["blocks"].clear()
+    mon["stream"] = sd.InputStream(device=name, channels=channels, samplerate=rate, dtype="float32",
+                                   latency="high", callback=mon_cb)
+    mon["stream"].start()
+
+
+def mon_tick():
+    """From the main loop: stop listening when nobody is looking, or when the device went quiet."""
+    if mon["stream"] is None:
+        return
+    now = time.time()
+    if now - mon["last_poll"] > 5 or now - mon["last_block"] > 3 or st["state"] != "idle" or pl["state"] != "stopped":
+        with lock:
+            mon_close()
+
+
+def meters():
+    """What the Meters page shows: one row per channel with its patch, name and level now."""
+    now = time.time()
+    mon["last_poll"] = now
+    out = {"state": st["state"], "playing": pl["state"] != "stopped", "on": False, "error": None,
+           "rate": None, "channels": 0, "peaks_db": []}
+    if st["state"] == "recording":
+        out.update(on=True, rate=st["rate"], channels=st["channels"])
+    elif out["playing"]:
+        out["error"] = "Meters pause during playback."
+    else:
+        with lock:
+            if mon["stream"] is None and st["state"] == "idle" and pl["state"] == "stopped" and now >= mon["retry_at"]:
+                try:
+                    mon_open()
+                except Exception as e:
+                    mon["error"] = str(e)
+                    mon["retry_at"] = now + 5
+                    mon["stream"] = None
+        out.update(on=mon["stream"] is not None, rate=mon["rate"], channels=mon["channels"] or 0,
+                   error=None if mon["stream"] is not None else mon["error"])
+    if out["on"]:
+        recent = [pk for t, pk in list(mon["blocks"]) if now - t < 0.3]
+        if recent:
+            n = min(len(x) for x in recent)
+            out["peaks_db"] = [round(float(x), 1) for x in db(np.max([x[:n] for x in recent], axis=0))]
+    d = cfg.get("dlive") or {}
+    first = int(d.get("first_port") or 0)
+    by = {r["ch"]: r for r in cfg.get("channel_map") or []}
+    n = max(out["channels"] or 0, int(cfg.get("channels") or 0), max(by) if by else 0)
+    out["rows"] = [{"ch": c, "console": by.get(c, {}).get("console", ""), "name": by.get(c, {}).get("name", ""),
+                    "port": first + c - 1 if first else None} for c in range(1, n + 1)]
+    out["dlive"] = {"set": bool(d.get("host")), "hold": dlive.latch()}
+    out["silent_db"] = cfg["silent_db"]
+    return out
+
+
 def audio_cb(indata, frames, tinfo, status):
     if status:
         st["overflows"] += 1
+    mon["blocks"].append((time.time(), np.abs(indata).max(axis=0)))
     f0 = rec["frames"]
     rec["frames"] = f0 + frames
     rate = st["rate"]
@@ -1437,6 +1533,7 @@ def start_recording(label="", tags=None, plan=None, split=True, auto=None):
         if free_gb() < cfg["min_free_gb"]:
             return False, "less than %.0f GB free" % cfg["min_free_gb"]
         st.update(error=None, overflows=0)
+        mon_close()                                 # the meters were listening: the recording takes over
         rec["q"] = queue.Queue(maxsize=3000)        # about two minutes of blocks
         try:
             name = open_stream()
@@ -1547,8 +1644,10 @@ class H(BaseHTTPRequestHandler):
         if not self._allowed():
             return
         p = self.path.split("?")[0]
-        if p in ("/", "/index.html", "/settings"):
-            with open(os.path.join(UI, "settings.html" if p == "/settings" else "index.html"), "rb") as f:
+        if p == "/api/meters":
+            return self._send(200, meters())
+        if p in ("/", "/index.html", "/settings", "/meters"):
+            with open(os.path.join(UI, {"/settings": "settings.html", "/meters": "meters.html"}.get(p, "index.html")), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
         if p == "/v3.css":
             with open(os.path.join(UI, "v3.css"), "rb") as f:
@@ -1640,7 +1739,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(409, {"detail": str(e)})
             return self._send(200, {"path": p})
         if self.path == "/api/dlive/read":
-            return self._send(*dlive_read())
+            return self._send(*dlive_read(apply=bool(body.get("apply"))))
         if self.path == "/api/dlive/clear":
             dlive.clear_latch()
             log("dlive_hold_cleared")
@@ -1731,6 +1830,8 @@ def main():
     while not stop.is_set():
         time.sleep(0.25)
         n += 1
+        if n % 4 == 0:
+            mon_tick()
         if n % 20 == 0:                  # every 5 s
             try:
                 auto_tick()
@@ -1740,6 +1841,7 @@ def main():
         stop_recording()                 # a restart or log-out closes the files properly
     if pl["state"] in ("playing", "paused"):
         play_stop()
+    mon_close()
     srv.shutdown()
     log("run_stop")
 
