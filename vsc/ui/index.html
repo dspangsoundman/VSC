@@ -295,7 +295,7 @@ button.stoprec{background:linear-gradient(160deg,var(--sheen),transparent 50%) p
    stopPropagation, no browser popups. ?demo=1 runs on made-up data in this page alone. */
 var DEMO=/[?&]demo=/.test(location.search);
 var S={st:null,sessions:[],cat:{},sel:null,cue:0,q:'',songs:false,loop:null,view:'browse',shown:null,
-  dlg:null,menu:null,drag:null,pend:null,confirmStop:false,recSettings:false,wasRec:false,loaded:false};
+  dlg:null,menu:null,drag:null,pend:null,confirmStop:false,wasRec:false,loaded:false};
 var H={};
 var NOTE='<svg class="note" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>';
 var IC={prev:'<svg viewBox="0 0 24 24"><path d="M19 20L9 12l10-8v16z"/><path d="M5 19V5"/></svg>',next:'<svg viewBox="0 0 24 24"><path d="M5 4l10 8-10 8V4z"/><path d="M19 5v14"/></svg>',
@@ -415,10 +415,10 @@ function render(){
   var recNow=st.state==='recording'||st.state==='closing';
   document.body.classList.toggle('rec',recNow);
   if(recNow){S.dlg=null;S.menu=null;}
-  var view=recNow?(S.recSettings?'settings':'rec'):S.view;
+  var view=recNow?'rec':S.view;
   if(view!==S.shown){S.shown=view;H={};$('view').innerHTML=skeleton(view);}
   put('band',recNow?band():'');
-  if(view==='browse'){if(!S.drag) drawBrowse();}else if(view==='rec') drawRec();else drawSettings();
+  if(view==='browse'){if(!S.drag) drawBrowse();}else drawRec();
   drawDlg();
   put('menu',S.menu?menuHtml():S.del?delHtml():'');
   if(S.menu) placeMenu();
@@ -426,10 +426,9 @@ function render(){
 }
 function skeleton(v){
   if(v==='browse') return '<div class="cols"><div class="col l"><label class="search">'+IC.search+'<input id="q" placeholder="Search people, positions, tags, dates" autocomplete="off" value="'+esc(S.q)+'" aria-label="Search sessions"></label>'
-    +'<div id="hits" class="list"></div><div class="bar foot"><button class="rec grow" data-rec><i></i>Record</button><button data-meters>Meters</button><button id="setbtn" data-settings aria-label="Settings">Settings</button></div></div>'
+    +'<div id="hits" class="list"></div><div class="bar foot"><button class="rec grow" data-rec><i></i>Record</button><button id="setbtn" data-meters>Meters and status</button><button data-setup>Setup</button></div></div>'
     +'<div class="col" id="mid"></div><div class="prev" id="prev"></div></div>';
-  if(v==='rec') return '<div class="cols"><div class="col l scroll" id="rmeta"></div><div class="col" id="rmid"></div><div class="prev" id="rright"></div></div>';
-  return '<div class="settings"><div class="wrap" id="set"></div></div>';
+  return '<div class="cols"><div class="col l scroll" id="rmeta"></div><div class="col" id="rmid"></div><div class="prev" id="rright"></div></div>';
 }
 function drawBrowse(){
   var st=S.st,f=found(),ts=terms(S.q);
@@ -533,7 +532,7 @@ function drawRec(){
     :'<div class="bar"><button class="stoprec" data-stop><i></i>Stop recording</button>'
       +(st.paused?'<button class="rec" data-pause="resume"><i></i>Resume recording</button>':'<button data-pause="pause">Pause</button>')
       +'<span class="sub" style="flex:1;min-width:10rem">'+(st.paused?'Paused: nothing is being recorded. Resume carries on in the same recording, with the gap left out.':ruleTxt)+'</span></div>';
-  put('rright','<div class="bar"><div class="grow"><div class="lbl">Recording time'+(st.paused?' · paused':'')+'</div><div class="clock"'+(st.paused?' style="opacity:.55"':'')+'>'+mmss(T)+'</div></div><button data-levels>Levels and settings</button></div>'
+  put('rright','<div class="bar"><div class="grow"><div class="lbl">Recording time'+(st.paused?' · paused':'')+'</div><div class="clock"'+(st.paused?' style="opacity:.55"':'')+'>'+mmss(T)+'</div></div><button data-meters>Meters and status</button></div>'
     +'<div><div class="lbl">'+(r.split===false?'Recording':'On screen in ProPresenter now')+'</div><div class="big">'+esc(r.split===false?(r.label||'Recording'):(r.now||(pp.ok?'Nothing':'ProPresenter is not answering')))+'</div></div>'
     +'<div class="sub num">'+(r.live_channels||0)+' of '+(st.channels||0)+' channels have signal · '+khz(st.rate)+(st.free_gb!=null?' · '+Math.round(st.free_gb)+' GB free on this Mac':'')+(st.overflows?' · <span class="errline">'+st.overflows+' dropped blocks</span>':'')+'</div>'
     +(st.error?'<div class="errline">'+esc(st.error)+'</div>':'')+'<span class="grow"></span>'+rs);
@@ -541,50 +540,6 @@ function drawRec(){
 function addNote(){var e=$('notein'),t=e?e.value.trim():'';if(!t) return;
   post('/api/note',{text:t}).then(function(){S.noteClear=true;e.value='';return refresh();}).catch(fail);}
 function clock12(hm){var p=String(hm||'').split(':'),h=+p[0],m=+p[1];if(isNaN(h)) return hm;return (h%12||12)+':'+('0'+(m||0)).slice(-2)+' '+(h<12?'AM':'PM');}
-
-/* settings: levels, schedule, archive, recorder facts. No transport here. */
-function drawSettings(){
-  var st=S.st,o=st.offload||{},au=st.auto||{},pp=st.propresenter||{},recNow=st.state==='recording'||st.state==='closing',r=st.recording||{},su=st.setup||{};
-  var h='<div class="bar"><button data-back>'+(recNow?'Back to the recording':'Back to the sessions')+'</button><span class="grow"></span><button data-meters>Meters</button><button data-setup>Setup</button><h1 style="font-size:var(--fs-xl)">Settings</h1></div>';
-  var errs=[];if(st.error) errs.push('Recorder: '+st.error);if(o.state==='failing') errs.push('Copying to the archive is failing: '+(o.last_error||'no reason given'));if(o.over_cap) errs.push('The archive is over its size cap and the kept sessions alone fill it: nothing can be removed.');
-  h+=errs.map(function(e){return '<div class="card errline">'+esc(e)+'</div>';}).join('');
-  /* input levels */
-  var names=r.names||{},mh='',live=0;
-  (st.peaks_db||[]).forEach(function(d,i){var pct=Math.max(0,Math.min(100,(d+72)/72*100));if(d>-60) live++;var nm=names[String(i+1)]||'';
-    mh+='<div class="m'+(d>-6?' hot':'')+(d<=-60?' none':'')+'" title="channel '+(i+1)+(nm?' '+esc(nm):'')+': '+d.toFixed(0)+' dB"><div class="bar"><b style="height:'+pct.toFixed(0)+'%"></b></div><span class="num">'+(i+1)+'</span><span class="nm">'+esc(nm)+'</span></div>';});
-  var nline=su.mapped?su.mapped+' channels named in the channel map.':'No channel names yet: fill in the channel map in Setup.';
-  h+='<div class="card"><div class="bar"><div class="lbl grow">Input levels</div>'+(recNow?'<span class="sub">'+live+' of '+(st.peaks_db||[]).length+' channels have signal</span>':'')+'</div>'
-    +(recNow?'<div class="meters">'+mh+'</div>':'<div class="sub" style="margin-top:.4rem">Shown while recording. For a line check without recording, open <a href="/meters" style="color:inherit">Meters</a>.</div>')
-    +'<div class="'+(su.mapped?'sub':'warnline')+'" style="margin-top:.5rem">'+esc(nline)+'</div></div>';
-  h+='<div class="sgrid">';
-  /* automatic recording */
-  var w=((au.windows||st.auto_windows)||[]);
-  h+='<div class="card"><div class="bar"><div class="lbl grow">Automatic recording</div><span class="state '+(au.enabled?'on':'')+'"><i></i>'+(au.enabled?'on':'off')+'</span></div><div class="kv">'
-    +'<span>Next</span><b>'+(au.next?esc(whenIso(au.next)):'no window set')+'</b>'
-    +(au.active?'<span>Now</span><b>'+esc(au.note||'in a window')+(au.until?' · window ends '+esc(new Date(au.until).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})):'')+'</b>':(au.note&&au.note!=='off'?'<span>Note</span><b>'+esc(au.note)+'</b>':''))
-    +'<span>Windows</span><b>'+(w.length?w.map(function(x){return esc(x.day.charAt(0).toUpperCase()+x.day.slice(1))+' '+esc(clock12(x.start))+' – '+esc(clock12(x.stop))+(x.stop_on?', or on '+esc(x.stop_on)+(x.stop_after?' after '+esc(clock12(x.stop_after)):''):'');}).join('<br>'):'none yet: add them in Setup')+'</b>'
-    +'</div><div class="bar" style="margin-top:.7rem"><button data-auto="'+(au.enabled?'0':'1')+'">'+(au.enabled?'Turn automatic recording off':'Turn automatic recording on')+'</button></div></div>';
-  /* archive */
-  var cls=o.state==='failing'?'errline':'';
-  h+='<div class="card"><div class="lbl">Archive</div><div class="kv">'
-    +'<span>State</span><b class="'+cls+'">'+esc(o.state==='idle'?'up to date':o.state==='off'?'off: recordings stay on this Mac':o.state||'–')+'</b>'
-    +(o.state==='copying'?'<span>Copying</span><b>'+esc(o.session)+' · '+(o.done_gb||0).toFixed(1)+' of '+(o.total_gb||0).toFixed(1)+' GB</b>':'')
-    +'<span>Waiting</span><b>'+(o.pending?o.pending+' session'+(o.pending===1?'':'s')+', '+(o.pending_gb||0).toFixed(1)+' GB':'nothing')+'</b>'
-    +'<span>Last archived</span><b>'+(o.last_ok?esc(o.last_ok.session)+' · '+esc(dayOf(o.last_ok.t)+' '+timeOf(o.last_ok.t)):'not since the recorder started')+'</b>'
-    +(o.archive_gb!=null?'<span>Used</span><b>'+Math.round(o.archive_gb)+' of '+Math.round(o.cap_gb)+' GB'+(o.kept_gb?' · '+Math.round(o.kept_gb)+' GB kept':'')+'</b>':'')
-    +'</div></div>';
-  /* recorder */
-  h+='<div class="card"><div class="lbl">Recorder</div><div class="kv">'
-    +'<span>State</span><b>'+esc(st.state)+'</b>'
-    +'<span>Device</span><b>'+(st.rate?khz(st.rate)+' · '+st.channels+' channels':'read from the device when a recording starts')+'</b>'
-    +'<span>Free disk</span><b>'+(st.free_gb!=null?Math.round(st.free_gb)+' GB on this Mac':'–')+'</b>'
-    +'<span>ProPresenter</span><b class="'+(pp.set&&recNow&&!pp.ok?'warnline':'')+'">'+(!pp.set?'not set':recNow?(pp.ok?'reachable · '+esc(pp.name||'nothing up'):'not reachable: no slide log and no early stop'):'checked while recording')+'</b>'
-    +'<span>Channel names</span><b>'+(su.mapped?su.mapped+' in the channel map':'none: set them in Setup')+'</b>'
-    +'<span>Planning Center</span><b class="'+(su.pco&&su.pco.error?'warnline':'')+'">'+(!su.pco||!su.pco.set?'not connected':su.pco.error?esc(su.pco.error):su.pco.plans+' plans this week'+(su.pco.read?' · read '+ago(Date.now()/1000-su.pco.read)+' ago':''))+'</b>'
-    +'</div></div>';
-  h+='</div>';
-  put('set',h);
-}
 
 /* record dialog: plan? → name and tags (only when not linked) → split by ProPresenter? */
 function drawDlg(){var d=S.dlg;
@@ -617,7 +572,7 @@ function addTag(){var el=$('rtags');if(!el) return false;var t=el.value.trim();i
   dlgSet({tags:tags,name:$('rname').value,focus:'rtags'});return true;}
 function startRec(split){var d=S.dlg,body={action:'start',name:d.plan?'':d.name,tags:d.tags||[],plan:d.plan||null,split:split};
   dlgSet({step:'busy'});
-  (S.st&&S.st.play.state!=='stopped'?post('/api/play',{action:'stop'}):Promise.resolve()).then(function(){return post('/api/record',body);}).then(function(){S.dlg=null;S.confirmStop=false;S.recSettings=false;toast('Recording.','ok');return refresh();}).catch(function(e){S.dlg=null;render();fail(e);});}
+  (S.st&&S.st.play.state!=='stopped'?post('/api/play',{action:'stop'}):Promise.resolve()).then(function(){return post('/api/record',body);}).then(function(){S.dlg=null;S.confirmStop=false;toast('Recording.','ok');return refresh();}).catch(function(e){S.dlg=null;render();fail(e);});}
 
 /* ---- events: one listener per type, all delegated ------------------------------------ */
 document.addEventListener('click',function(e){
@@ -650,13 +605,9 @@ document.addEventListener('click',function(e){
   if((el=T.closest('[data-pause]'))){var pa=el.getAttribute('data-pause');post('/api/record',{action:pa}).then(function(){toast(pa==='pause'?'Paused. Nothing is being recorded.':'Recording again.',pa==='pause'?'':'ok');return refresh();}).catch(fail);return;}
   if(T.closest('[data-note]')){addNote();return;}
   if((el=T.closest('[data-notego]'))){go(+el.getAttribute('data-notego'));return;}
-  if(T.closest('[data-levels]')){S.recSettings=true;return render();}
   /* settings */
-  if(T.closest('[data-back]')){S.recSettings=false;S.view='browse';return render();}
   if(T.closest('[data-meters]')){location.href='/meters';return;}
   if(T.closest('[data-setup]')){location.href='/settings';return;}
-  if(T.closest('[data-settings]')){S.view='settings';return render();}
-  if((el=T.closest('[data-auto]'))){var on=el.dataset.auto==='1';post('/api/auto',{enabled:on}).then(function(){toast(on?'Automatic recording is on.':'Automatic recording is off.','ok');return refresh();}).catch(fail);return;}
   /* browse */
   if((el=T.closest('[data-star]'))) return setKeep(el.dataset.star);
   if(T.closest('[data-keep]')) return setKeep(S.sel);
@@ -712,7 +663,7 @@ function tick(){
   if(document.hidden){setTimeout(tick,1000);return;}
   api('GET','/api/state').then(function(d){
     var recNow=d.state==='recording'||d.state==='closing';
-    if(S.wasRec&&!recNow){S.recSettings=false;S.view='browse';loadSessions(true);}  /* a recording ended: show it */
+    if(S.wasRec&&!recNow){S.view='browse';loadSessions(true);}  /* a recording ended: show it */
     if(!DEMO&&d.setup&&!d.setup.device){location.href='/settings';return;}
     S.wasRec=recNow;S.st=d;render();
   }).catch(function(){}).then(function(){var b=S.st&&(S.st.state!=='idle'||S.st.play.state!=='stopped');setTimeout(tick,b?400:1500);});
