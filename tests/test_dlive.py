@@ -31,8 +31,9 @@ def dump(params):
 class Rack:
     """Answers like a MixRack. mode: ok | silent | junk | old."""
 
-    def __init__(self, mode="ok", tbl=None):
-        self.mode, self.tbl, self.got = mode, tbl or table([(75, 1), (76, 2), (121, 53)]), bytearray()
+    def __init__(self, mode="ok", tbl=None, stereo=(53,), flags=None):
+        self.mode, self.tbl, self.got = mode, tbl or table([(75, 1), (76, 2), (121, 53), (122, 54)]), bytearray()
+        self.flags = flags or bytes(1 if 2 * i + 1 in stereo else 0 for i in range(64)) + b"\x01"
         self.srv = socket.socket()
         self.srv.bind(("127.0.0.1", 0))
         self.srv.listen(1)
@@ -65,12 +66,18 @@ class Rack:
                         c.sendall(D.f1(6, frm, 0, 2, oid.to_bytes(4, "big")))
                     elif obj == 7 and param == 0x100:
                         c.sendall(D.f1(6, frm, 7, 2, IDENT.replace(b"V2.12", b"V1.97") if self.mode == "old" else IDENT))
+                    elif obj == 7 and param == 6:
+                        # answered to the handle in the request, under the number the client asked for it as
+                        h, as_param = int.from_bytes(data[4:6], "big"), int.from_bytes(data[6:10], "big")
+                        c.sendall(D.f1(6, h, 7, 8) + D.f1(6, h, 7, as_param, self.flags))
                     elif obj == 0x55 and param == 0x17:
                         c.sendall(D.f1(6, 0x53, 0x55, 0x1b, dump({0x1004: b"\0" * 128, 0x1005: self.tbl})))
                     elif obj == 0x1a and param == 0x17:
                         names = {0x1000 + i: b"\0" * 9 for i in range(128)}
                         names[0x1000] = b"KI\x00\x0010\x00\x00\x00"          # a stale tail after the NUL, as the desk sends
                         names[0x1001] = b"Kick Out\x00"
+                        names[0x1000 + 52] = b"Tracks\x00\x00\x00"
+                        names[0x1000 + 53] = b"Old Name\x00"                 # the second input of a stereo pair keeps one
                         names.update({0x1080 + i: b"\x04" for i in range(128)})
                         c.sendall(D.f1(6, 0x18, 0x1a, 0x18, b"\x00\x00\x01\x00") + D.f1(6, 0x18, 0x1a, 0x1b, dump(names)))
         except OSError:
@@ -94,6 +101,9 @@ def test_frames_match_the_consoles_own_app():
     assert D.f1(1, 7, 0xa5d5, 0x100).hex() == "f10001" "00000007" "0000a5d5" "00000100" "00000000" "f8"
     assert D.f1(1, 0, 3, 4, b"Channel Mapper\0").hex() == \
         "f10001" "00000000" "00000003" "00000004" "0000000f" "4368616e6e656c204d617070657200" "f8"
+    # which inputs are stereo: its 36 bytes
+    assert D.f1(1, 7, 3, 6, D.read_request(0xa5d5, D.P_STEREO_AS, D.P_STEREO)).hex() == \
+        "f10001" "00000007" "00000003" "00000006" "00000010" "00000000a5d5000010010000100300ff" "f8"
     # "send me your state", as the console maker's editor asked the Channel Mapper (its 125 bytes, then 7 short ones)
     frm, param, data = D.dump_request()[0]
     assert D.f1(1, 0x55, frm, param, data).hex() == (
@@ -112,7 +122,7 @@ def test_reads_the_patch_and_sends_only_the_plan(home):
     r = Rack()
     out = D.read_vsc_patch("127.0.0.1", port=r.port)
     assert out["map"] == [{"port": 75, "input": 1, "name": "KI"}, {"port": 76, "input": 2, "name": "Kick Out"},
-                          {"port": 121, "input": 53, "name": ""}]
+                          {"port": 121, "input": 53, "name": "Tracks L"}, {"port": 122, "input": 54, "name": "Tracks R"}]
     assert "V2.12" in out["ident"] and out["notes"] == []
     time.sleep(0.3)
     sent, _ = D.parse(bytes(r.got))
@@ -120,6 +130,13 @@ def test_reads_the_patch_and_sends_only_the_plan(home):
     assert [(f[0], f[1], f[2], f[3]) for f in sent] == [(f[0], f[1], f[2], f[3]) for f in want]
     assert [f[4] for f in sent[2:]] == [f[4] for f in want[2:]]       # all but the hello's UDP port
     assert D.latch() is None and os.path.isfile(out["log"])
+
+
+def test_stereo_flags_not_understood_keeps_the_names_and_says_so(home):
+    r = Rack(flags=b"\x00" * 12)
+    out = D.read_vsc_patch("127.0.0.1", port=r.port)
+    assert [x["name"] for x in out["map"]] == ["KI", "Kick Out", "Tracks", "Old Name"]
+    assert "stereo" in out["notes"][0] and D.latch() is None
 
 
 def test_silence_stops_and_latches(home):
@@ -167,6 +184,14 @@ def test_attempts_are_spaced(home):
     D.read_vsc_patch("127.0.0.1", port=r.port)
     with pytest.raises(D.Failed, match="wait"):
         D.read_vsc_patch("127.0.0.1", port=r.port)
+
+
+def test_decode_stereo():
+    flags = bytes([0, 0, 1] + [0] * 60 + [1, 1])
+    assert D.decode_stereo(flags) == {5, 127}
+    assert D.decode_stereo(flags[:64]) is None and D.decode_stereo(b"\x02" * 65) is None
+    names = {5: "Keys", 6: "Stale", 7: "Vox", 127: ""}
+    assert [D.label(n, names, {5, 127}) for n in (5, 6, 7, 127, 128)] == ["Keys L", "Keys R", "Vox", "", ""]
 
 
 def test_decode():

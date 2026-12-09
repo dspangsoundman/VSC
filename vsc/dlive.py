@@ -1,7 +1,7 @@
 """Read the virtual soundcheck patch straight from an Allen & Heath dLive MixRack.
 
 READ ONLY. This opens one short session with the MixRack (TCP 51321), asks two questions
-(what are you, and what is your input patching), says goodbye and closes. It never changes
+(what are you, which inputs are stereo, and what is your input patching and naming), says goodbye and closes. It never changes
 anything on the console. The session is a short part of what the console maker's own editor
 sends when it connects, in the same order, byte for byte apart from our reply addresses;
 nothing here is guessed.
@@ -30,7 +30,9 @@ PORT = 51321
 KNOWN_FIRMWARE = ("V2.12",)
 H_BOX, H_FIND, H_MAP, H_NAMES = 0x64, 0x65, 0x53, 0x18   # our handles: the rack addresses its answers to them
 P_LOOKUP, P_FOUND, P_DUMP, P_DUMP_PART, P_STATE = 4, 2, 0x17, 0x18, 0x1b
+P_READ = 6                                # "send me this value": answered under the number the client picks
 P_IDENT = 0x100
+P_STEREO, P_STEREO_AS = 0x1003, 0x1001    # DR Box Identification: which input pairs are stereo; the number we ask for it under
 P_VSC = 0x1005                            # Channel Mapper: the virtual soundcheck table
 # "Send me your whole state", as the console maker's editor asks the Channel Mapper on V2.12:
 # seven parameter ranges (start, start, count), then one short message per range.
@@ -68,6 +70,29 @@ def dump_request(handle=H_MAP, ranges=None):
     for start, count in ranges:
         body += start.to_bytes(4, "big") + start.to_bytes(4, "big") + count.to_bytes(4, "big") + b"\x00\xff"
     return [(0xFFFFFFFF, P_DUMP, body)] + [(handle, P_DUMP_PART, count.to_bytes(4, "big")) for _, count in ranges]
+
+
+def read_request(handle, as_param, param):
+    """The data of a "send me this value" message: answer to `handle`, under the number `as_param`."""
+    return b"\x00\x00\x00\x00" + handle.to_bytes(2, "big") + as_param.to_bytes(4, "big") + param.to_bytes(4, "big") + b"\x00\xff"
+
+
+def decode_stereo(flags):
+    """The MixRack's 65 flag bytes -> the set of input numbers that are the first of a stereo pair.
+    Byte i (0-63) is 1 when inputs 2i+1 and 2i+2 are one stereo channel. The last byte is not understood.
+    None if the answer is not laid out like that."""
+    if len(flags) != 65 or set(flags) - {0, 1}:
+        return None
+    return {2 * i + 1 for i in range(64) if flags[i]}
+
+
+def label(inp, names, stereo):
+    """The name for input `inp`: a stereo pair takes the first input's name, with L and R
+    (the console keeps an old name of its own on the second input)."""
+    first = inp if inp in stereo else inp - 1 if inp - 1 in stereo else None
+    if first is None:
+        return names.get(inp, "")
+    return names[first] + (" L" if first == inp else " R") if names.get(first) else ""
 
 
 def decode_names(state):
@@ -218,6 +243,7 @@ def plan(udp_port=0xC000):
     return [("hello", e_frame(b"\x01\x03" + udp_port.to_bytes(2, "big")) + e_frame(b"\x04\x03")),
             ("find 'DR Box Identification'", f0(1, 0, H_BOX, P_LOOKUP, b"DR Box Identification\0")),
             ("ask its name and firmware", f1(1, box, H_BOX, P_IDENT)),
+            ("ask which inputs are stereo", f1(1, box, H_FIND, P_READ, read_request(H_BOX, P_STEREO_AS, P_STEREO))),
             ("find 'Channel Mapper'", f1(1, 0, H_FIND, P_LOOKUP, b"Channel Mapper\0")),
             ("ask for its state (the patching)", b"".join(f1(1, cm, frm, param, data) for frm, param, data in dump_request())),
             ("find 'Input Channel Name Colour Manager'", f1(1, 0, H_FIND, P_LOOKUP, b"Input Channel Name Colour Manager\0")),
@@ -300,6 +326,10 @@ def read_vsc_patch(host, timeout=3.0, port=PORT):
             raise Failed("this MixRack says '%s'. The patch read is only checked on firmware %s, so it was not tried."
                          % (ident, ", ".join(KNOWN_FIRMWARE)), sent=False)
 
+        send(f1(1, box, H_FIND, P_READ, read_request(H_BOX, P_STEREO_AS, P_STEREO)), "ask stereo")
+        r = expect("which inputs are stereo", lambda f: f[0] == "F1" and f[1] == H_BOX and f[2] == box and f[3] == P_STEREO_AS)
+        stereo = decode_stereo(r[4])
+
         send(f1(1, 0, H_FIND, P_LOOKUP, b"Channel Mapper\0"), "find mapper")
         r = expect("find the Channel Mapper", lambda f: f[0] == "F1" and f[1] == H_FIND and f[3] == P_FOUND and len(f[4]) == 4)
         cm = int.from_bytes(r[4], "big")
@@ -318,8 +348,10 @@ def read_vsc_patch(host, timeout=3.0, port=PORT):
         if P_VSC not in state:
             raise ValueError("the console's answer has no virtual soundcheck table")
         rows, notes = decode_vsc(state[P_VSC])
+        if stereo is None:
+            notes.append("could not tell which inputs are stereo: check the names of stereo channels")
         for row in rows:
-            row["name"] = names.get(row["input"], "")
+            row["name"] = label(row["input"], names, stereo or set())
         log("ok", "%d ports patched" % len(rows))
         return {"ident": ident, "map": rows, "notes": notes, "log": log.path}
     except Failed as e:

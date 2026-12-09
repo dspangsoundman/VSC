@@ -64,7 +64,7 @@ If your console is an Allen & Heath dLive, Setup has an optional panel that asks
 - A MixRack that receives messages it does not like can shut off its network control until it is power cycled. So: **never during a service or rehearsal**, and expect that you might have to power cycle the MixRack.
 - It makes one attempt and never retries. If an attempt fails after talking to the console, the panel goes **on hold** until you have checked the console and cleared the hold.
 - Every byte sent and received is saved under `dlive-sessions/` in VSC's folder. If something goes wrong, that file is what to send with a report.
-- A stereo channel uses two inputs, and the console keeps an old name on the second one. Check those names after reading.
+- A stereo channel uses two inputs. Both get the channel's name, with L and R.
 
 Typing or pasting the map by hand always works and needs none of this.
 
