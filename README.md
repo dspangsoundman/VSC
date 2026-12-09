@@ -2,9 +2,18 @@
 
 Records every channel of your console's virtual soundcheck to disk during a service, names each track, marks where the songs and slides were, copies the recording to a NAS, and plays it back into the console for a virtual soundcheck.
 
+What it does:
+
+- **Records** by hand, on a weekly schedule, or from a [calendar](#calendar) that fills itself from Planning Center.
+- **Names and marks** every recording: channel names from your channel map, songs and slides from ProPresenter, the plan and team from Planning Center, and notes you type while it records.
+- **Plays back** into the console: pick a session, pick a song, loop a section.
+- **Shows live meters** for every input, for line checks and patch checks, without recording.
+- **Keeps recordings** on the Mac, an external drive or a NAS, and clears old ones when the space you allow is full.
+- **Takes remote control** from Bitfocus Companion, with a ready-made button page.
+
 Free for churches and other non-commercial use. Nobody may sell it or make money from it (see [License](#license)).
 
-**Status: early (0.3.1).** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The Mac app has been tested at that church: recording, playback, offload to a NAS and Planning Center. It has not yet run anywhere else, so expect rough edges and please report them.
+**Status: early (0.4.0).** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The Mac app has been tested at that church: recording, playback, offload to a NAS and Planning Center. It has not yet run anywhere else, so expect rough edges and please report them.
 
 ![The sessions list, a service split into its songs, and playback](docs/sessions.png)
 
@@ -12,11 +21,19 @@ Free for churches and other non-commercial use. Nobody may sell it or make money
 
 ![Recording a service](docs/recording.png)
 
-*While recording: who is scheduled, the sections so far from ProPresenter, and the time.*
+*While recording: who is scheduled, notes, the sections so far from ProPresenter, and the time.*
+
+![Live meters for every input](docs/meters.png)
+
+*Meters: every input with its name, recorded channel and console channel, sized to fit the screen.*
+
+![The calendar of planned recordings](docs/calendar.png)
+
+*Calendar: service and rehearsal times arrive from Planning Center; green ones will record by themselves.*
 
 ![The setup page](docs/setup.png)
 
-*Setup: audio device, channel map, ProPresenter, Planning Center, archive and schedule.*
+*Setup: audio device, channel map, ProPresenter, Planning Center, where recordings are kept, schedule and remote control.*
 
 ## What you need
 
@@ -27,10 +44,10 @@ Free for churches and other non-commercial use. Nobody may sell it or make money
 
 ## The Mac app
 
-VSC is an ordinary Mac program. Open **VSC** and its page opens in your web browser; a **VSC** item appears in the menu bar and shows when it is recording or playing.
+VSC is an ordinary Mac program. Open **VSC** and its page opens in your web browser; a **VSC** item appears in the menu bar and shows when it is recording or playing. The menu also shows which version you have.
 
 - **Open the page again:** click VSC in the Dock, or VSC › Open VSC in the menu bar. Other computers on your network can open the same page at this Mac's address.
-- **Quit:** VSC › Quit VSC, or right-click the Dock icon. If a recording is running VSC stops it and closes its files first.
+- **Quit:** VSC › Quit VSC, or right-click the Dock icon. If a recording is running VSC asks first, then stops it and closes its files.
 - The first time you record, macOS asks to let VSC use the microphone. Allow it: that is how macOS describes every audio input.
 - VSC keeps the Mac awake while it is open.
 
@@ -51,7 +68,14 @@ If you downloaded the app instead of building it, macOS blocks it the first time
 3. **ProPresenter.** Enter the ProPresenter computer's address and port, with Network API turned on in ProPresenter's settings. Press Test.
 4. **Planning Center (optional).** Paste a Personal Access Token (Application ID and secret) from your Planning Center account, new or one you already have, and pick your service type. Each recording is then linked to that day's plan: the song list and who was on the team. VSC only reads from Planning Center.
 5. **Where recordings are kept.** Press **Choose folder…** and pick a folder in Finder: on the Mac itself, on an external drive, or on a NAS share. Each finished recording is copied there and checked file by file before it is removed from where it was recorded. Leave it empty and recordings simply stay on the Mac.
-6. **Schedule.** Record automatically at service times, or by hand from the page.
+6. **Schedule.** Record automatically at the same times every week. For single dates, and for times taken from Planning Center, use the [Calendar](#calendar).
+7. **Remote control and deleting (optional).** Turn on [remote control](#remote-control-bitfocus-companion) for Companion, and choose whether recordings may be [deleted](#deleting-a-recording) from the page.
+
+Setup also has the silence threshold (a channel that stays below it is treated as having no input and is not kept) and the page's port.
+
+## Playing a recording back
+
+Pick a session on the left. A service that was split by ProPresenter shows its parts and sections: pick a song and press play, and the recording goes back out of the same device into your console. Right-click a section to play from there or loop it, **Songs only** skips the talking, and the star keeps a session from ever being cleared. A session with no sections (not split by ProPresenter, or ProPresenter never changed) shows one timeline across the full width of the page instead.
 
 ## While recording
 
@@ -84,9 +108,13 @@ Right-click a recording in the list and choose Delete; VSC asks before it delete
 
 ## Meters
 
-The **Meters** page shows a live level meter for every input, with its recorded channel number, the console channel that feeds it and its name, without recording anything. Use it for line checks and to confirm patching. VSC listens to the device only while the page is open. A line on each meter marks the silence threshold (Setup › Audio engine): a channel that stays below it during a recording is treated as having no input and is not kept. If a dLive MixRack is set in Setup, the page also has **Pull live VSC patch from dLive** (experimental), which replaces the channel map with what the console has now.
+The **Meters** page shows a live level meter for every input, with its name, its recorded channel number and the console channel that feeds it. It is the one place for levels: use it for line checks and to confirm patching without recording anything, and during a recording to watch what is coming in. When no recording is running VSC listens to the device only while the page is open.
 
-The **Meters** page is the one place for levels, also during a recording. The meters size themselves to fit the screen; turn off **Fit to screen** to set the size yourself with the slider (remembered on that device). Under the meters are the status cards: automatic recording, the archive and the recorder. Automatic recording is switched on and off in Setup, under Schedule.
+- **Size.** The meters size themselves so every channel fits on the screen. Turn off **Fit to screen** to set the size yourself with the slider; the choice is remembered on that device.
+- **Filters.** Show only the channels in your channel map, or only the ones with signal.
+- **Silence threshold.** A line on each meter marks it (Setup › Audio engine). A channel that stays below it during a recording is treated as having no input and is not kept.
+- **Status.** Under the meters are the status cards: automatic recording, the archive and the recorder.
+- **dLive.** If a dLive MixRack is set in Setup, the page also has **Pull live VSC patch from dLive** ([experimental](#reading-the-map-from-a-dlive-experimental)), which replaces the channel map with what the console has now.
 
 ## Calendar
 
@@ -96,8 +124,6 @@ The **Calendar** page sets up recordings ahead of time. A planned recording that
 - **By hand:** click a day, or **Plan a recording**, and give it a name, times and, if you like, a plan and tags.
 - The weekly times from Setup › Schedule still work and show on the calendar as dashed entries. When both cover the same moment, the calendar entry is the one used. A recording you start by hand is never stopped by either.
 - A planned recording cannot cross midnight.
-
-A session with no sections (not split by ProPresenter, or ProPresenter never changed) shows its timeline across the full width of the page, with the transport and roster underneath.
 
 ## If the port is taken
 
@@ -117,6 +143,10 @@ If your console is an Allen & Heath dLive, Setup has an optional panel that asks
 - A stereo channel uses two inputs. Both get the channel's name, with L and R.
 
 Typing or pasting the map by hand always works and needs none of this.
+
+## Looking at it without audio gear
+
+`tools/demo_server.py` runs VSC with made-up data (a pretend device, moving meters, sample plans) so you can click through every page at `http://127.0.0.1:8799`; the screenshots above were made with it. The sessions and recording screens also have a built-in demo at `/?demo=1` and `/?demo=auto`.
 
 ## License
 
