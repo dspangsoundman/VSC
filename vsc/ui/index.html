@@ -65,6 +65,8 @@ h1{font-size:var(--fs-2xl);margin:0;line-height:1.15}h2{font-size:var(--fs-xl);m
  box-shadow:inset 3px 0 0 var(--c),inset 0 0 0 1.5px var(--text)}
 .scrub.song{--c:var(--accent)}.scrub.talk{--c:var(--gold)}
 .scrub.loop{outline:2px dashed var(--gold);outline-offset:-3px}
+@media (min-width:1101px){.cols.plain{grid-template-rows:auto minmax(0,1fr)}.cols.plain>.col.l{grid-row:1 / 3}.cols.plain>#mid,.cols.plain>#prev{grid-column:2 / 4}}
+.cols.plain #mid>.list{flex:none}.cols.plain #mid .scrub{height:6.4rem}
 .scrub .bgt{position:absolute;inset:0;display:flex;align-items:center;gap:.6rem;padding:0 1rem 0 2.5rem;color:var(--text3);font-weight:650;font-size:var(--fs-lg);pointer-events:none;overflow:hidden}
 .scrub .bgt span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .scrub .bgt .note{stroke:var(--text3)}
@@ -426,7 +428,7 @@ function render(){
 }
 function skeleton(v){
   if(v==='browse') return '<div class="cols"><div class="col l"><label class="search">'+IC.search+'<input id="q" placeholder="Search people, positions, tags, dates" autocomplete="off" value="'+esc(S.q)+'" aria-label="Search sessions"></label>'
-    +'<div id="hits" class="list"></div><div class="bar foot"><button class="rec grow" data-rec><i></i>Record</button><button id="setbtn" data-meters>Meters and status</button><button data-setup>Setup</button></div></div>'
+    +'<div id="hits" class="list"></div><div class="bar foot"><button class="rec grow" data-rec><i></i>Record</button><button id="setbtn" data-meters title="Meters and status">Meters</button><button data-cal>Calendar</button><button data-setup>Setup</button></div></div>'
     +'<div class="col" id="mid"></div><div class="prev" id="prev"></div></div>';
   return '<div class="cols"><div class="col l scroll" id="rmeta"></div><div class="col" id="rmid"></div><div class="prev" id="rright"></div></div>';
 }
@@ -440,11 +442,14 @@ function drawBrowse(){
   if(!x){put('mid','<div class="sub">'+(S.loaded?'Pick a session on the left.':'')+'</div>');put('prev','');return;}
   if(S.cat[S.sel]===null){put('mid','<div class="sub">Loading sections…</div>');put('prev','');return;}
   var c=cur(),ps=parts(),P=pos();
+  /* no sections to pick from (not split by ProPresenter, or nothing changed): the timeline gets the full width */
+  var plain=ps.reduce(function(n,q){return n+q.sections.length;},0)<=1;
+  var cols=$('mid').parentNode;if(cols.classList.contains('plain')!==plain){cols.classList.toggle('plain',plain);H={};}
   if(playingThis()&&S.pend&&Math.abs(st.play.position-S.pend.pos)<1) S.pend=null;
   var tags=(x.tags||[]).filter(function(t){return !/^\d{4}-\d\d-\d\d$/.test(t);});
   var mid='<div class="lbl">'+esc(x.started?dayOf(x.started)+' · '+timeOf(x.started):x.id)+' · '+dur(x.seconds)+'</div><b style="font-size:var(--fs-lg);overflow-wrap:anywhere">'+esc(title(x))+'</b>'
     +(tags.length?'<div class="bar" style="gap:.3rem">'+tags.map(function(t){return '<span class="chip g">'+esc(t)+'</span>';}).join('')+'</div>':'')
-    +'<button class="sw" data-songs aria-pressed="'+S.songs+'"><i></i>Songs only</button>'
+    +(plain?'':'<button class="sw" data-songs aria-pressed="'+S.songs+'"><i></i>Songs only</button>')
     +(ps.length>1?'<div class="parts">'+ps.map(function(p,i){return '<button data-part="'+i+'" aria-pressed="'+(i===c.pi)+'">'+esc(p.name)+'<small>'+esc(p.at?p.at+' · ':'')+dur(partLen(p))+'</small></button>';}).join('')+'</div>':'')
     +'<div class="list scroll" style="gap:.35rem">'+c.part.sections.map(function(s,i){return secRow(s,c.pi+'.'+i,i===c.si,P);}).join('')+'</div>';
   var sn=(S.cat[S.sel]&&S.cat[S.sel].notes)||[];
@@ -469,8 +474,8 @@ function drawBrowse(){
     +(ok?'':'<div class="sub">'+esc(whyNot(x))+'</div>')
     +(p.error&&(playingThis()||other)?'<div class="errline">'+esc(p.error)+'</div>':'')
     +(S.loop&&!lp?'<div class="sub">Looping '+mmss(S.loop[0])+' – '+mmss(S.loop[1])+'. Tap Loop to loop just this section, or tap another section to leave the loop.</div>':'')
-    +'<div class="card" style="flex:1;min-height:6rem;display:flex;flex-direction:column">'+linesHtml+'</div>'
-    +'<div class="card scroll" style="flex:none;max-height:40%"><div class="lbl" style="margin-bottom:.5rem">Who was on</div>'+roster+'</div>';
+    +(plain?'<div class="sub">'+(x.split===false?'One piece: this recording was not split by ProPresenter.':'One piece: ProPresenter did not change during this recording.')+' Drag the timeline above to move through it.</div>':'<div class="card" style="flex:1;min-height:6rem;display:flex;flex-direction:column">'+linesHtml+'</div>')
+    +'<div class="card scroll" style="'+(plain?'flex:1;min-height:0':'flex:none;max-height:40%')+'"><div class="lbl" style="margin-bottom:.5rem">Who was on</div>'+roster+'</div>';
   put('prev',prev);into('#prev .lines .cur',S.sel+c.pi+'.'+c.si+'/'+li);
 }
 function sesRow(r){var x=r.x,chips='';
@@ -608,6 +613,7 @@ document.addEventListener('click',function(e){
   /* settings */
   if(T.closest('[data-meters]')){location.href='/meters';return;}
   if(T.closest('[data-setup]')){location.href='/settings';return;}
+  if(T.closest('[data-cal]')){location.href='/calendar';return;}
   /* browse */
   if((el=T.closest('[data-star]'))) return setKeep(el.dataset.star);
   if(T.closest('[data-keep]')) return setKeep(S.sel);

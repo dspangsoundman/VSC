@@ -39,7 +39,7 @@ class VSCApp(rumps.App):
         super().__init__("VSC", quit_button=None)
         self.status = rumps.MenuItem("Starting…")
         self.menu = [rumps.MenuItem("Open VSC", callback=self.open_page), None, self.status, None,
-                     rumps.MenuItem("Quit VSC", callback=self.quit_app)]
+                     rumps.MenuItem("Version %s" % S.__version__), rumps.MenuItem("Quit VSC", callback=self.quit_app)]
         self.told = False
         self.thread = None
         rumps.events.before_quit.register(shut_down)

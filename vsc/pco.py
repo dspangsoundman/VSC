@@ -6,7 +6,8 @@ Application ID and a secret, sent as HTTP basic auth. VSC only ever GETs.
 Plans come back in the shape the rest of VSC uses:
     {"id", "title", "dates", "day": "YYYY-MM-DD" (this Mac's local date of the plan's first time),
      "service_type", "service_type_id", "people": [{"name", "position", "status"}],
-     "items": [{"title", "song", "kind", "length"}]}
+     "items": [{"title", "song", "kind", "length"}],
+     "times": [{"id", "name", "type": service|rehearsal|other, "day", "start": "HH:MM", "stop": "HH:MM" or None}]}
 """
 import base64
 import datetime
@@ -75,8 +76,16 @@ class Client:
         base = "/service_types/%s/plans/%s" % (tid, pid)
         items = [i.get("attributes") or {} for i in self.get_all(base + "/items")]
         team = [m.get("attributes") or {} for m in self.get_all(base + "/team_members")]
+        times = []
+        for t in self.get_all(base + "/plan_times"):
+            ta = t.get("attributes") or {}
+            a, b = local_time(ta.get("starts_at")), local_time(ta.get("ends_at"))
+            if a:
+                times.append({"id": str(t.get("id")), "name": ta.get("name") or "", "type": ta.get("time_type") or "service",
+                              "day": a[0], "start": a[1], "stop": b[1] if b and b[0] == a[0] else None})
         return {"id": str(pid), "title": attrs.get("title") or attrs.get("series_title") or type_name,
                 "dates": attrs.get("dates") or "", "day": day, "service_type": type_name, "service_type_id": str(tid),
+                "times": sorted(times, key=lambda x: (x["day"], x["start"])),
                 "items": [{"title": i.get("title") or "", "song": i.get("item_type") == "song",
                            "kind": i.get("item_type") or "item", "length": i.get("length")}
                           for i in items if i.get("item_type") != "header"],
@@ -93,6 +102,18 @@ def local_day(iso):
     except ValueError:
         return None
     return (t.astimezone() if t.tzinfo else t).date().isoformat()
+
+
+def local_time(iso):
+    """(local date, 'HH:MM') of a Planning Center time, or None."""
+    if not iso:
+        return None
+    try:
+        t = datetime.datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    t = t.astimezone() if t.tzinfo else t
+    return t.date().isoformat(), t.strftime("%H:%M")
 
 
 def check(app_id, secret):

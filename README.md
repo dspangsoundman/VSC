@@ -88,6 +88,17 @@ The **Meters** page shows a live level meter for every input, with its recorded 
 
 The page is called **Meters and status**, and it is the one place for levels, also during a recording. The meters size themselves to fit the screen; turn off **Fit to screen** to set the size yourself with the slider (remembered on that device). Under the meters are the status cards: automatic recording, the archive and the recorder. Automatic recording is switched on and off in Setup, under Schedule.
 
+## Calendar
+
+The **Calendar** page sets up recordings ahead of time. A planned recording that is switched on starts and stops by itself at its times, with its name and Planning Center plan already attached.
+
+- **From Planning Center:** every service and rehearsal time in your plans (five weeks ahead) appears on the calendar by itself. Click one to switch it on or change its times. **Record Planning Center times by default** switches them all on unless you turn one off. VSC starts a little early and runs a little past the end; set both in minutes at the top of the page.
+- **By hand:** click a day, or **Plan a recording**, and give it a name, times and, if you like, a plan and tags.
+- The weekly times from Setup › Schedule still work and show on the calendar as dashed entries. When both cover the same moment, the calendar entry is the one used. A recording you start by hand is never stopped by either.
+- A planned recording cannot cross midnight.
+
+A session with no sections (not split by ProPresenter, or ProPresenter never changed) shows its timeline across the full width of the page, with the transport and roster underneath.
+
 ## If the port is taken
 
 VSC's page uses port 8770. If another program on the Mac already uses that port, the Mac app moves to the next free port by itself, tells you the new address, and remembers it. You can choose the port yourself at the bottom of Setup ("This page's address"); the change applies the next time VSC is opened. If VSC is already open, opening it again just shows its page.

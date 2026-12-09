@@ -39,7 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 import soundfile as sf
 
-from vsc import keychain, offload, pco
+from vsc import __version__, keychain, offload, pco
 from vsc import dlive
 from vsc.player import Converter, Reader, Regions
 from vsc.session import Session, db
@@ -76,6 +76,9 @@ DEFAULTS = {
     # "stop_on": "Walkout", "stop_after": "10:50" stops when ProPresenter moves to a presentation
     # with that name after that time ("stop" stays the backstop).
     "auto": {"enabled": False, "label": "Service", "windows": []},
+    # the calendar: recordings set up ahead of time. items = added by hand; pco = what was chosen for a
+    # Planning Center time ({"<plan>:<time>": {"on", "start", "stop"}}); pco_default = record new ones
+    "calendar": {"items": [], "pco": {}, "pco_default": False, "lead_min": 10, "tail_min": 10},
     "propresenter": None,      # "http://<address>:<port>" of ProPresenter's Network API (read only); None = do not look
     "song_path_contains": "/Songs/",             # a presentation from this library folder is a song
     # Planning Center (optional): the token is in the login keychain, never here
@@ -303,7 +306,7 @@ rec = {"stream": None, "session": None, "q": None, "thread": None, "frames": 0, 
 off = {"state": "off", "session": None, "file": None, "done_gb": 0.0, "total_gb": 0.0,
        "last_error": None, "failing_since": None, "pending": 0, "pending_gb": 0.0, "last_ok": None,
        "archive_gb": None, "kept_gb": None, "cap_gb": None, "over_cap": False}
-auto = {"enabled": False, "active": None, "note": "", "next": None, "until": None}
+auto = {"enabled": False, "active": None, "note": "", "next": None, "until": None, "planned": False}
 ppn = {"name": None, "t": 0.0, "ok": False, "other_since": 0.0}   # what ProPresenter is showing
 
 
@@ -362,6 +365,161 @@ def pp_thread():
             stop.wait(10.0 if fails >= 3 else 1.0)
 
 
+def _shift(hm, minutes):
+    """'HH:MM' moved by minutes, kept inside the same day."""
+    h, m = _hm(hm)
+    t = max(0, min(23 * 60 + 59, h * 60 + m + minutes))
+    return "%02d:%02d" % (t // 60, t % 60)
+
+
+def _okday(d):
+    try:
+        datetime.date.fromisoformat(str(d))
+        return True
+    except ValueError:
+        return False
+
+
+def calendar_entries(today=None):
+    """Every planned recording from today on: the ones added by hand and one per Planning Center
+    time. Each: {id, source, day, start, stop, label, plan, split, on} (+ pco_start/pco_stop, type)."""
+    c = cfg.get("calendar") or {}
+    today = today or datetime.date.today().isoformat()
+    out = []
+    for x in c.get("items") or []:
+        if x.get("day", "") >= today:
+            out.append(dict(x, source="hand", on=x.get("on", True) is not False))
+    lead, tail = int(c.get("lead_min") or 0), int(c.get("tail_min") or 0)
+    ov = c.get("pco") or {}
+    for p in plans_get():
+        for t in p.get("times") or []:
+            if t.get("day", "") < today:
+                continue
+            key = "%s:%s" % (p.get("id"), t.get("id"))
+            o = ov.get(key) or {}
+            try:
+                a = _shift(t["start"], -lead)
+                b = _shift(t["stop"], tail) if t.get("stop") else _shift(t["start"], 120)
+            except (ValueError, KeyError):
+                continue
+            nm = " · ".join(x for x in (p.get("title") or p.get("service_type") or "", t.get("name") or
+                                        ("Rehearsal" if t.get("type") == "rehearsal" else "")) if x)
+            out.append({"id": "pco:" + key, "source": "pco", "day": t["day"], "start": o.get("start") or a,
+                        "stop": o.get("stop") or b, "pco_start": a, "pco_stop": b,
+                        "changed": bool(o.get("start") or o.get("stop")), "label": nm, "plan": str(p.get("id")),
+                        "split": o.get("split", True) is not False, "type": t.get("type") or "service",
+                        "service_type": p.get("service_type") or "", "on": bool(o.get("on", c.get("pco_default")))})
+    return sorted(out, key=lambda e: (e["day"], e["start"], e["id"]))
+
+
+def calendar_at(now):
+    """The planned recording that is on and that `now` falls in, or None."""
+    day, hm = now.strftime("%Y-%m-%d"), now.strftime("%H:%M")
+    for e in calendar_entries(day):
+        if e["on"] and e["day"] == day and e["start"] <= hm < e["stop"]:
+            return e
+    return None
+
+
+def calendar_next(now):
+    day, hm = now.strftime("%Y-%m-%d"), now.strftime("%H:%M")
+    for e in calendar_entries(day):
+        if e["on"] and (e["day"], e["start"]) > (day, hm):
+            return datetime.datetime.fromisoformat("%sT%s" % (e["day"], e["start"]))
+    return None
+
+
+def calendar_view():
+    c = cfg.get("calendar") or {}
+    pc = cache_get("plans.json") or {}
+    today = datetime.date.today().isoformat()
+    return {"entries": calendar_entries(), "pco_default": bool(c.get("pco_default")),
+            "lead_min": int(c.get("lead_min") or 0), "tail_min": int(c.get("tail_min") or 0),
+            "weekly": dict(enabled=bool((cfg.get("auto") or {}).get("enabled")),
+                           windows=(cfg.get("auto") or {}).get("windows") or []),
+            "plans": [plan_summary(p) for p in plans_get() if p.get("day", "") >= today],
+            "pco": {"set": pco_ready(), "error": pc.get("error"), "read": pc.get("received")}, "today": today}
+
+
+def calendar_update(b):
+    """Add, change or remove a planned recording, or change the calendar's own settings."""
+    c = json.loads(json.dumps(cfg.get("calendar") or {}))
+    c.setdefault("items", [])
+    c.setdefault("pco", {})
+    act = b.get("action")
+
+    def times(x, need=True):
+        a, z = x.get("start"), x.get("stop")
+        if not a and not z and not need:
+            return None, None
+        try:
+            ok = _hm(str(a)) < _hm(str(z))
+        except (ValueError, AttributeError):
+            raise ValueError("give a start and a stop time, like 09:00")
+        if not ok:
+            raise ValueError("the stop time must be after the start time (a recording cannot cross midnight)")
+        return "%02d:%02d" % _hm(str(a)), "%02d:%02d" % _hm(str(z))
+
+    if act == "settings":
+        if "pco_default" in b:
+            c["pco_default"] = bool(b["pco_default"])
+        for k in ("lead_min", "tail_min"):
+            if k in b:
+                v = int(b[k])
+                if not 0 <= v <= 120:
+                    raise ValueError("minutes before and after must be between 0 and 120")
+                c[k] = v
+    elif act in ("add", "update") and not str(b.get("id") or "").startswith("pco:"):
+        if not _okday(b.get("day")):
+            raise ValueError("pick a date")
+        a, z = times(b)
+        plan = str(b.get("plan") or "") or None
+        if plan and not plan_by_id(plan):
+            raise ValueError("that plan is not in the plans cache")
+        e = {"id": b.get("id") or "h%d" % int(time.time() * 1000), "day": str(b["day"]), "start": a, "stop": z,
+             "label": str(b.get("label") or "").strip()[:80], "tags": clean_tags(b.get("tags")), "plan": plan,
+             "split": b.get("split", True) is not False, "on": b.get("on", True) is not False}
+        if not e["label"] and not plan:
+            raise ValueError("give it a name, or link it to a plan")
+        if act == "update":
+            if not any(x["id"] == e["id"] for x in c["items"]):
+                raise ValueError("that planned recording is gone")
+            c["items"] = [e if x["id"] == e["id"] else x for x in c["items"]]
+        else:
+            c["items"].append(e)
+    elif act == "update":                                   # a Planning Center time: only on/off, times, split
+        key = str(b["id"])[4:]
+        o = dict(c["pco"].get(key) or {})
+        if "on" in b:
+            o["on"] = bool(b["on"])
+        if "split" in b:
+            o["split"] = bool(b["split"])
+        if b.get("reset"):
+            o.pop("start", None)
+            o.pop("stop", None)
+        else:
+            a, z = times(b, need=False)
+            if a:
+                o["start"], o["stop"] = a, z
+        c["pco"][key] = o
+    elif act == "delete":
+        n = len(c["items"])
+        c["items"] = [x for x in c["items"] if x["id"] != b.get("id")]
+        if len(c["items"]) == n:
+            raise ValueError("only a recording added by hand can be removed; turn a Planning Center one off instead")
+    else:
+        raise ValueError("unknown action")
+    today = datetime.date.today().isoformat()
+    c["items"] = [x for x in c["items"] if x.get("day", "") >= today]          # past ones drop off
+    live = {"%s:%s" % (p.get("id"), t.get("id")) for p in plans_get() for t in p.get("times") or []}
+    if live:
+        c["pco"] = {k: v for k, v in c["pco"].items() if k in live}
+    cfg["calendar"] = c
+    save_cfg({"calendar": c})
+    log("calendar_set", action=act, id=b.get("id"))
+    return calendar_view()
+
+
 def walkout(win_cfg, now):
     """True when this window's early-stop condition is met: after `stop_after`, ProPresenter
     went to something else and then to the `stop_on` presentation."""
@@ -405,11 +563,21 @@ def auto_tick():
     during a window it stays stopped for the rest of that window."""
     a = cfg.get("auto") or {}
     now = datetime.datetime.now()
-    nx = next_window(now, a.get("windows"))
-    auto.update(enabled=bool(a.get("enabled")), next=nx.isoformat(timespec="minutes") if nx else None)
-    win = window_at(now, a.get("windows")) if a.get("enabled") else None
+    pe = calendar_at(now)                         # a planned recording comes before the weekly times
+    cn = calendar_next(now)
+    nx = [x for x in (next_window(now, a.get("windows")) if a.get("enabled") else None, cn) if x]
+    nx = min(nx) if nx else None
+    auto.update(enabled=bool(a.get("enabled")), next=nx.isoformat(timespec="minutes") if nx else None,
+                planned=bool(cn or pe))
+    if pe:
+        day = datetime.datetime.fromisoformat(pe["day"])
+        win = ("cal:%s_%s_%s" % (pe["id"], pe["day"], pe["start"]),
+               day.replace(hour=_hm(pe["start"])[0], minute=_hm(pe["start"])[1]),
+               day.replace(hour=_hm(pe["stop"])[0], minute=_hm(pe["stop"])[1]))
+    else:
+        win = window_at(now, a.get("windows")) if a.get("enabled") else None
     if not win:
-        auto.update(active=None, until=None, note="" if a.get("enabled") else "off")
+        auto.update(active=None, until=None, note="" if a.get("enabled") or cn else "off")
         if st["state"] == "recording" and rec.get("auto_key"):
             rec["auto_key"] = None
             log("auto_stop", session=st["session"])
@@ -419,7 +587,7 @@ def auto_tick():
     auto.update(active=key, until=stop_at.isoformat(timespec="minutes"))
     if st["state"] == "recording":
         auto["note"] = "recording" if rec.get("auto_key") else "a recording started by hand is running"
-        wc = next((w for w in a.get("windows") or [] if window_at(now, [w])), {})
+        wc = {} if pe else next((w for w in a.get("windows") or [] if window_at(now, [w])), {})
         if rec.get("auto_key") and walkout(wc, now):
             auto_mem({"stopped": key})                 # the service is over: done for this window
             rec["auto_key"] = None
@@ -443,9 +611,14 @@ def auto_tick():
     if pl["state"] != "stopped":
         auto["note"] = "waiting for playback to stop"
         return
-    wc = next((w for w in a.get("windows") or [] if window_at(now, [w])), {})
-    tp = plan_of_today()
-    ok, msg = start_recording("" if tp else (a.get("label") or "Service"), plan=tp and tp["id"], split=True, auto=wc)
+    if pe:
+        wc = {"day": DAYS[now.weekday()], "start": pe["start"], "stop": pe["stop"]}
+        linked = pe.get("plan") if pe.get("plan") and plan_by_id(pe["plan"]) else None
+        ok, msg = start_recording(pe.get("label") or "", tags=pe.get("tags"), plan=linked, split=pe.get("split", True), auto=wc)
+    else:
+        wc = next((w for w in a.get("windows") or [] if window_at(now, [w])), {})
+        tp = plan_of_today()
+        ok, msg = start_recording("" if tp else (a.get("label") or "Service"), plan=tp and tp["id"], split=True, auto=wc)
     if ok:
         rec["auto_key"] = key
         auto["note"] = "recording"
@@ -698,7 +871,7 @@ def pco_refresh():
     if not c or not types:
         return
     try:
-        plans = c.plans_around([str(t.get("id")) for t in types], back_days=7, ahead_days=14)
+        plans = c.plans_around([str(t.get("id")) for t in types], back_days=7, ahead_days=35)
         cache_put("plans.json", {"received": round(time.time(), 2), "plans": plans[:60], "error": None})
     except Exception as e:
         old = cache_get("plans.json") or {}
@@ -711,7 +884,8 @@ def pco_thread():
     change, and every minute on a day with a recording window."""
     while not stop.is_set():
         pco_refresh()
-        pco_wake.wait(60 if window_at(datetime.datetime.now(), (cfg.get("auto") or {}).get("windows")) else 900)
+        now = datetime.datetime.now()
+        pco_wake.wait(60 if window_at(now, (cfg.get("auto") or {}).get("windows")) or calendar_at(now) else 900)
         pco_wake.clear()
 
 
@@ -1916,7 +2090,7 @@ def stop_recording(by_hand=False):
 def state():
     ses = rec["session"]
     out = dict(st)
-    out.update(t=round(time.time(), 2), seconds=round(ses.seconds(), 1) if ses else 0.0,
+    out.update(version=__version__, t=round(time.time(), 2), seconds=round(ses.seconds(), 1) if ses else 0.0,
                free_gb=round(free_gb(), 1) if os.path.isdir(ROOT) else None,
                segments=len(ses.meta["segments"]) if ses else 0, play=dict(pl),
                auto=dict(auto, windows=(cfg.get("auto") or {}).get("windows") or []),
@@ -1990,8 +2164,11 @@ class H(BaseHTTPRequestHandler):
             return
         if p == "/api/meters":
             return self._send(200, meters())
-        if p in ("/", "/index.html", "/settings", "/meters"):
-            with open(os.path.join(UI, {"/settings": "settings.html", "/meters": "meters.html"}.get(p, "index.html")), "rb") as f:
+        if p == "/api/calendar":
+            return self._send(200, calendar_view())
+        if p in ("/", "/index.html", "/settings", "/meters", "/calendar"):
+            pages = {"/settings": "settings.html", "/meters": "meters.html", "/calendar": "calendar.html"}
+            with open(os.path.join(UI, pages.get(p, "index.html")), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
         if p == "/v3.css":
             with open(os.path.join(UI, "v3.css"), "rb") as f:
@@ -2060,6 +2237,11 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send(400, {"detail": str(e)})
             return self._send(200, {"ok": True})
+        if self.path == "/api/calendar":
+            try:
+                return self._send(200, calendar_update(body))
+            except (ValueError, KeyError, TypeError) as e:
+                return self._send(400, {"detail": str(e)})
         if self.path == "/api/auto":
             a = dict(cfg.get("auto") or {})
             if "enabled" in body:

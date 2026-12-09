@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VSC · Calendar</title>
+<link rel="stylesheet" href="/v3.css">
+<style>
+main{max-width:110rem;margin:0 auto;padding:18px 18px 4rem;display:flex;flex-direction:column;gap:14px}
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{margin:0;font-size:22px;line-height:28px;font-weight:700;letter-spacing:-.01em}
+h2{margin:0;font-size:17px;font-weight:700;min-width:11rem;text-align:center}
+.grow{flex:1;min-width:0}.sub{color:var(--text2);font-size:13px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.opts{padding:12px 16px;border-radius:var(--r-panel);display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.opts .fld{width:8.5rem}
+.dow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;font-size:12px;font-weight:650;color:var(--text3);padding:0 4px}
+#grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.day{min-height:7.2rem;border-radius:var(--r-row);padding:6px 6px 8px;display:flex;flex-direction:column;gap:4px;min-width:0;text-align:left;cursor:pointer}
+.day.out{opacity:.38}.day.past{opacity:.5;cursor:default}
+.day .d{font-size:12.5px;font-weight:700;color:var(--text2);display:flex;align-items:center;gap:6px}
+.day.today .d b{background:var(--accent);color:var(--on-accent,#fff);border-radius:var(--r-full);padding:1px 7px}
+.day .d b{font-weight:700}
+.pill{display:block;width:100%;text-align:left;border-radius:8px;padding:4px 7px;font-size:12px;line-height:1.3;background:var(--well);color:var(--text);box-shadow:var(--sunk);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-left:3px solid var(--text3)}
+.pill b{font-weight:700;font-variant-numeric:tabular-nums;margin-right:5px}
+.pill.on{background:var(--ok-tint);border-left-color:var(--ok)}
+.pill.off{color:var(--text3)}
+.pill.wk{background:transparent;box-shadow:none;border-left-style:dashed;color:var(--text2);cursor:default}
+.pill.wk.on{border-left-color:var(--ok)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--text2)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--text3)}
+.legend i.on{background:var(--ok)}
+#scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:20}
+#scrim.show{display:flex}
+#dlg{width:min(34rem,100%);max-height:92vh;overflow:auto;padding:18px 20px;border-radius:var(--r-panel);display:flex;flex-direction:column;gap:13px;scrollbar-width:thin}
+#dlg h3{margin:0;font-size:18px;font-weight:700}
+#dlg .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#dlg .inp{width:100%}
+.err{color:var(--danger);font-size:13px;font-weight:600}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%) translateY(8px);padding:9px 16px;border-radius:var(--r-full);font-weight:600;font-size:13px;opacity:0;transition:opacity .2s,transform .22s var(--ease);pointer-events:none;z-index:30}
+#toast.show{opacity:1;transform:translateX(-50%)}
+@media (max-width:760px){.day{min-height:5.4rem}.pill{font-size:11px;padding:3px 5px}.pill span{display:none}}
+</style>
+</head>
+<body class="backdrop">
+<main>
+<header><h1>Calendar</h1><span class="grow"></span>
+<button class="btn" data-nav="-1" aria-label="Previous month">‹</button><h2 id="month"></h2><button class="btn" data-nav="1" aria-label="Next month">›</button>
+<button class="btn" data-nav="0">Today</button><span class="grow"></span>
+<button class="btn btn-primary" data-add>Plan a recording</button>
+<button class="btn" data-go="/meters">Meters and status</button><button class="btn" data-go="/settings">Setup</button><button class="btn" data-go="/">Back to the recorder</button></header>
+<p class="hint">Set up recordings ahead of time. A planned recording that is switched on starts and stops by itself at its times, with its name and its Planning Center plan already attached. Times from Planning Center appear here on their own; click one to switch it on or change its times. A recording started by hand is never stopped by the calendar.</p>
+<div id="opts"></div>
+<div id="note"></div>
+<div class="dow"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+<div id="grid"></div>
+<div class="legend"><span><i class="on"></i>Will record</span><span><i></i>Not set to record</span><span>Dashed: the weekly schedule from Setup</span></div>
+</main>
+<div id="scrim"><div id="dlg" class="glass float" role="dialog" aria-modal="true"></div></div>
+<div id="toast" class="glass float"></div>
+<script>
+var S={d:null,ym:null,ed:null,busy:false};
+function $(id){return document.getElementById(id);}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function api(m,p,b){return fetch(p,{method:m,headers:b?{'Content-Type':'application/json'}:{},body:b?JSON.stringify(b):undefined})
+  .then(function(r){return r.json().then(function(j){if(!r.ok) throw new Error(j.detail||('HTTP '+r.status));return j;});});}
+function toast(t){var e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(S.tt);S.tt=setTimeout(function(){e.classList.remove('show');},2800);}
+function iso(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
+function clock12(hm){var p=String(hm||'').split(':'),h=+p[0],m=+p[1];if(isNaN(h)) return hm;return (h%12||12)+':'+('0'+(m||0)).slice(-2)+(h<12?' AM':' PM');}
+function short12(hm){var p=String(hm||'').split(':'),h=+p[0],m=+p[1];return (h%12||12)+(m?':'+('0'+m).slice(-2):'')+(h<12?'a':'p');}
+function longDay(s){var p=s.split('-');return new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});}
+var DAYS=['mon','tue','wed','thu','fri','sat','sun'];
+
+function draw(){
+  var d=S.d;if(!d) return;
+  if(!S.ym){var t=d.today.split('-');S.ym=[+t[0],+t[1]-1];}
+  var first=new Date(S.ym[0],S.ym[1],1);
+  $('month').textContent=first.toLocaleDateString('en-US',{month:'long',year:'numeric'});
+  var start=new Date(first);start.setDate(1-((first.getDay()+6)%7));
+  var by={};d.entries.forEach(function(e){(by[e.day]=by[e.day]||[]).push(e);});
+  var h='';
+  for(var i=0;i<42;i++){
+    var c=new Date(start);c.setDate(start.getDate()+i);var k=iso(c),past=k<d.today,out=c.getMonth()!==S.ym[1];
+    if(i>=35&&c.getMonth()!==S.ym[1]&&i%7===0) break;
+    h+='<div class="day glass'+(out?' out':'')+(past?' past':'')+(k===d.today?' today':'')+'" data-day="'+k+'"><div class="d"><b>'+c.getDate()+'</b></div>';
+    if(!past){
+      (by[k]||[]).forEach(function(e){
+        h+='<button class="pill '+(e.on?'on':'off')+'" data-ed="'+esc(e.id)+'" title="'+esc(e.label+' · '+clock12(e.start)+' – '+clock12(e.stop)+(e.on?' · will record':' · not set to record'))+'"><b>'+short12(e.start)+'</b><span>'+esc(e.label||'Recording')+'</span></button>';});
+      (d.weekly.windows||[]).forEach(function(w){if(DAYS.indexOf(w.day)!==(c.getDay()+6)%7) return;
+        h+='<span class="pill wk'+(d.weekly.enabled?' on':'')+'" title="Weekly schedule, '+(d.weekly.enabled?'on':'off')+': change it in Setup"><b>'+short12(w.start)+'</b><span>Weekly schedule'+(d.weekly.enabled?'':' (off)')+'</span></span>';});
+    }
+    h+='</div>';
+  }
+  if(h!==S.gh){S.gh=h;$('grid').innerHTML=h;}
+  var p=d.pco||{};
+  var o='<section class="glass opts"><button class="swr" id="pdef" data-pdef role="switch" aria-checked="'+(!!d.pco_default)+'"><span class="sw"></span><span class="t"><b>Record Planning Center times by default</b><small>'+(p.set?'On: every service and rehearsal time in your plans is recorded unless you switch it off here.':'Planning Center is not connected: connect it in Setup to fill the calendar from your plans.')+'</small></span></button><span class="grow"></span>'
+    +'<label class="fld"><span>Start early (min)</span><input class="inp" id="lead" type="number" min="0" max="120" value="'+d.lead_min+'"></label>'
+    +'<label class="fld"><span>Run past the end (min)</span><input class="inp" id="tail" type="number" min="0" max="120" value="'+d.tail_min+'"></label>'
+    +'<button class="btn" data-opts>Save</button></section>';
+  var ae=document.activeElement;
+  if(o!==S.oh&&!(ae&&(ae.id==='lead'||ae.id==='tail'))){S.oh=o;$('opts').innerHTML=o;}
+  var n=p.set&&p.error?'<div class="note err"><div>Planning Center: '+esc(p.error)+'</div></div>':'';
+  if(n!==S.nh){S.nh=n;$('note').innerHTML=n;}
+}
+function load(){return api('GET','/api/calendar').then(function(d){S.d=d;draw();});}
+
+/* the editor */
+function open(e){S.ed=e;S.err='';S.sure=false;dlg();$('scrim').classList.add('show');var f=$('f-label')||$('f-start');if(f) f.focus();}
+function close(){S.ed=null;$('scrim').classList.remove('show');}
+function dlg(){
+  var e=S.ed,pco=e.source==='pco',h='';
+  if(pco){
+    h='<h3>'+esc(e.label)+'</h3><div class="sub">'+esc(longDay(e.day))+' · from Planning Center'+(e.service_type?' ('+esc(e.service_type)+')':'')+'. The recording is linked to this plan.</div>';
+  }else{
+    var plans=(S.d.plans||[]).filter(function(p){return p.day===e.day;});
+    h='<h3>'+(e.id?'Planned recording':'Plan a recording')+'</h3>'
+      +'<label class="fld"><span>Name</span><input class="inp" id="f-label" maxlength="80" value="'+esc(e.label||'')+'" placeholder="For example: Band rehearsal"></label>'
+      +'<label class="fld"><span>Date</span><input class="inp" id="f-day" type="date" min="'+S.d.today+'" value="'+esc(e.day)+'"></label>'
+      +'<label class="fld"><span>Planning Center plan (optional)</span><select class="inp" id="f-plan"><option value="">Not linked</option>'+plans.map(function(p){return '<option value="'+esc(p.id)+'"'+(String(e.plan||'')===String(p.id)?' selected':'')+'>'+esc((p.title||'Untitled plan')+(p.service_type?' · '+p.service_type:''))+'</option>';}).join('')+'</select></label>'
+      +(plans.length?'':'<div class="sub">No plans on that date are in the plans cache.</div>')
+      +'<label class="fld"><span>Tags (optional, separated by commas)</span><input class="inp" id="f-tags" value="'+esc((e.tags||[]).join(', '))+'"></label>';
+  }
+  h+='<div class="two"><label class="fld"><span>Start</span><input class="inp" id="f-start" type="time" value="'+esc(e.start)+'"></label><label class="fld"><span>Stop</span><input class="inp" id="f-stop" type="time" value="'+esc(e.stop)+'"></label></div>'
+    +(pco?'<div class="sub">Planning Center has '+esc(clock12(e.pco_start))+' – '+esc(clock12(e.pco_stop))+' with the early start and late end added.'+(e.changed?' <button class="chip" data-reset>Use those times</button>':'')+'</div>':'')
+    +'<button class="swr" id="f-on" data-tog role="switch" aria-checked="'+(e.on!==false)+'"><span class="sw"></span><span class="t"><b>Record this</b><small>On: VSC starts and stops this recording by itself.</small></span></button>'
+    +'<button class="swr" id="f-split" data-tog role="switch" aria-checked="'+(e.split!==false)+'"><span class="sw"></span><span class="t"><b>Sections from ProPresenter</b><small>Off: one piece, with no song or slide marks.</small></span></button>'
+    +(S.err?'<div class="err">'+esc(S.err)+'</div>':'')
+    +(S.sure?'<div class="note wait"><div>Remove this planned recording?</div><span class="row"><button class="btn btn-danger" data-del="yes">Remove</button><button class="btn" data-del="no">Keep</button></span></div>'
+      :'<div class="row"><button class="btn btn-primary" data-save>Save</button><button class="btn" data-cancel>Cancel</button><span class="grow"></span>'+(!pco&&e.id?'<button class="btn btn-danger" data-del="ask">Remove</button>':'')+'</div>');
+  $('dlg').innerHTML=h;
+}
+function keep(){var e=S.ed;if(!e) return;
+  ['label','day','start','stop'].forEach(function(k){var f=$('f-'+k);if(f) e[k]=f.value;});
+  var p=$('f-plan');if(p) e.plan=p.value||null;
+  var t=$('f-tags');if(t) e.tags=t.value.split(',').map(function(x){return x.trim();}).filter(Boolean);
+  e.on=$('f-on').getAttribute('aria-checked')==='true';e.split=$('f-split').getAttribute('aria-checked')==='true';}
+function send(b,msg){if(S.busy) return;S.busy=true;
+  api('POST','/api/calendar',b).then(function(d){S.busy=false;S.d=d;if(msg){close();toast(msg);}draw();})
+    .catch(function(x){S.busy=false;if(S.ed){S.err=x.message;dlg();}else toast(x.message);});}
+
+document.addEventListener('click',function(ev){var T=ev.target,b;
+  if((b=T.closest('[data-go]'))){location.href=b.getAttribute('data-go');return;}
+  if((b=T.closest('[data-nav]'))){var n=+b.getAttribute('data-nav');if(!n){var t=S.d.today.split('-');S.ym=[+t[0],+t[1]-1];}else{var m=new Date(S.ym[0],S.ym[1]+n,1);S.ym=[m.getFullYear(),m.getMonth()];}draw();return;}
+  if(T.closest('[data-pdef]')){send({action:'settings',pco_default:!S.d.pco_default});return;}
+  if(T.closest('[data-opts]')){send({action:'settings',lead_min:+$('lead').value||0,tail_min:+$('tail').value||0});S.oh='';toast('Saved.');return;}
+  if((b=T.closest('[data-tog]'))){b.setAttribute('aria-checked',String(b.getAttribute('aria-checked')!=='true'));return;}
+  if(T.closest('[data-cancel]')||T===$('scrim')){close();return;}
+  if(T.closest('[data-reset]')){send({action:'update',id:S.ed.id,reset:true},'Back to the Planning Center times.');return;}
+  if((b=T.closest('[data-del]'))){var a=b.getAttribute('data-del');keep();
+    if(a==='yes'){send({action:'delete',id:S.ed.id},'Removed.');return;}
+    S.sure=a==='ask';dlg();return;}
+  if(T.closest('[data-save]')){keep();var e=S.ed,body;
+    if(e.source==='pco') body={action:'update',id:e.id,on:e.on,split:e.split};
+    else body={action:e.id?'update':'add',id:e.id||undefined,day:e.day,label:e.label,plan:e.plan,tags:e.tags,on:e.on,split:e.split};
+    if(e.source!=='pco'||e.start!==e.start0||e.stop!==e.stop0){body.start=e.start;body.stop=e.stop;}
+    send(body,e.on?'Saved: it will record.':'Saved.');return;}
+  if((b=T.closest('[data-ed]'))){var id=b.getAttribute('data-ed'),x=S.d.entries.filter(function(q){return q.id===id;})[0];
+    if(x){x=JSON.parse(JSON.stringify(x));x.start0=x.start;x.stop0=x.stop;open(x);}return;}
+  if(T.closest('[data-add]')){open({source:'hand',day:S.d.today,start:'09:00',stop:'10:30',on:true,split:true,tags:[]});return;}
+  if((b=T.closest('[data-day]'))&&!b.classList.contains('past')){open({source:'hand',day:b.getAttribute('data-day'),start:'09:00',stop:'10:30',on:true,split:true,tags:[]});return;}
+});
+document.addEventListener('change',function(ev){if(ev.target.id==='f-day'&&S.ed){keep();dlg();}});
+document.addEventListener('keydown',function(ev){if(ev.key==='Escape'&&S.ed) close();});
+load();setInterval(function(){if(!S.ed&&!document.hidden) load().catch(function(){});},15000);
+</script>
+</body>
+</html>

@@ -254,6 +254,9 @@ def check_pco_shape():
             {"attributes": {"name": "A B", "team_position_name": "Bass", "status": "C"}},
             {"attributes": {"name": "C D", "team_position_name": "Keys", "status": "D"}}]},
     }
+    pages["/service_types/77/plans/1/plan_times"] = {"data": [
+        {"id": "9", "attributes": {"name": "", "time_type": "service", "starts_at": "2026-12-06T12:00:00", "ends_at": "2026-12-06T13:15:00"}},
+        {"id": "8", "attributes": {"name": "Run", "time_type": "rehearsal", "starts_at": "2026-12-06T10:30:00", "ends_at": None}}]}
     c.get = lambda path, **kw: pages[path]
     import datetime as dt
     plans = c.plans_around(["77"], today=dt.date(2026, 12, 8))
@@ -262,6 +265,8 @@ def check_pco_shape():
     assert p["service_type"] == "Sunday" and p["service_type_id"] == "77" and p["day"] == "2026-12-06"
     assert p["items"] == [{"title": "Holy", "song": True, "kind": "song", "length": 300}]
     assert p["people"][1] == {"name": "C D", "position": "Keys", "status": "declined"}
+    assert p["times"] == [{"id": "8", "name": "Run", "type": "rehearsal", "day": "2026-12-06", "start": "10:30", "stop": None},
+                          {"id": "9", "name": "", "type": "service", "day": "2026-12-06", "start": "12:00", "stop": "13:15"}]
     print("pco: plans in the window, headers dropped, statuses spelled out")
 
 
@@ -543,3 +548,56 @@ def test_remote_control_port_and_companion_page(tmp_path, monkeypatch):
     assert recb["feedbacks"][0]["styleOverrides"][0]["elementId"] in [l["id"] for l in recb["style"]["layers"]]
     stopb = page["page"]["controls"]["0"]["5"]["steps"]["0"]
     assert stopb["action_sets"]["down"] == [] and stopb["options"]["runWhileHeld"] == [1000]
+
+
+def test_calendar_planned_recordings(tmp_path, monkeypatch):
+    import datetime as dt
+    import pytest
+    monkeypatch.setattr(R, "CONF", str(tmp_path / "config.json"))
+    monkeypatch.setattr(R, "ROOT", str(tmp_path))
+    monkeypatch.setattr(R, "log", lambda *a, **k: None)
+    day = (dt.date.today() + dt.timedelta(days=3)).isoformat()
+    today = dt.date.today().isoformat()
+    plan = {"id": "1", "title": "Week 1", "day": day, "service_type": "Sunday", "times": [
+        {"id": "9", "name": "", "type": "service", "day": day, "start": "09:00", "stop": "10:15"},
+        {"id": "8", "name": "", "type": "rehearsal", "day": day, "start": "07:30", "stop": None}]}
+    monkeypatch.setattr(R, "plans_get", lambda: [plan])
+    monkeypatch.setitem(R.cfg, "calendar", {"items": [], "pco": {}, "pco_default": False, "lead_min": 10, "tail_min": 5})
+    monkeypatch.setitem(R.cfg, "auto", {"enabled": False, "windows": []})
+    e = R.calendar_entries()
+    assert [(x["id"], x["start"], x["stop"], x["on"], x["label"]) for x in e] == [
+        ("pco:1:8", "07:20", "09:30", False, "Week 1 · Rehearsal"), ("pco:1:9", "08:50", "10:20", False, "Week 1")]
+    v = R.calendar_update({"action": "update", "id": "pco:1:9", "on": True, "start": "08:30", "stop": "10:30"})
+    x = [q for q in v["entries"] if q["id"] == "pco:1:9"][0]
+    assert x["on"] and x["start"] == "08:30" and x["changed"] and x["pco_start"] == "08:50"
+    assert R.calendar_update({"action": "update", "id": "pco:1:9", "reset": True})["entries"][1]["start"] == "08:50"
+    v = R.calendar_update({"action": "add", "day": today, "start": "00:00", "stop": "23:59", "label": "Band night", "tags": ["x"]})
+    hid = [q for q in v["entries"] if q["source"] == "hand"][0]["id"]
+    for bad in ({"action": "add", "day": today, "start": "10:00", "stop": "09:00", "label": "x"},
+                {"action": "add", "day": today, "start": "10:00", "stop": "11:00"},
+                {"action": "add", "day": "soon", "start": "10:00", "stop": "11:00", "label": "x"},
+                {"action": "delete", "id": "pco:1:9"}):
+        with pytest.raises(ValueError):
+            R.calendar_update(bad)
+    assert json.load(open(R.CONF))["calendar"]["pco"]["1:9"]["on"] is True
+    now = dt.datetime.now().replace(hour=12, minute=0)
+    assert R.calendar_at(now)["label"] == "Band night"
+    assert R.calendar_next(now) == dt.datetime.fromisoformat(day + "T08:50")
+    # the schedule starts it with its own name, and stops it when its time is over
+    calls = []
+    monkeypatch.setitem(R.st, "state", "idle"); monkeypatch.setitem(R.pl, "state", "stopped")
+    monkeypatch.setattr(R, "start_recording", lambda label="", **k: (calls.append((label, k)), R.st.update(state="recording"))[0] or (True, "sid"))
+    monkeypatch.setitem(R.rec, "auto_key", None)
+    R.auto_tick()
+    assert calls[0][0] == "Band night" and calls[0][1]["tags"] == ["x"] and calls[0][1]["plan"] is None
+    assert R.rec["auto_key"].startswith("cal:") and R.auto["planned"] is True
+    R.calendar_update({"action": "update", "id": hid, "day": today, "start": "00:00", "stop": "23:59", "label": "Band night", "on": False})
+    stopped = []
+    monkeypatch.setattr(R, "stop_recording", lambda by_hand=False: stopped.append(1))
+    R.auto_tick()
+    import time as _t; _t.sleep(0.2)
+    assert stopped == [1] and R.rec["auto_key"] is None
+    R.calendar_update({"action": "delete", "id": hid})
+    assert all(q["source"] == "pco" for q in R.calendar_entries())
+    from vsc import __version__
+    assert 'version="%s"' % __version__ in open(os.path.join(os.path.dirname(R.__file__), "..", "VSC.spec")).read()

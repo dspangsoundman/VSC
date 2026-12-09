@@ -43,7 +43,7 @@ h1{margin:0;font-size:22px;line-height:28px;font-weight:700;letter-spacing:-.01e
 <button class="chip" id="fmap" data-f="map" aria-pressed="false">Mapped channels only</button>
 <button class="chip" id="fsig" data-f="sig" aria-pressed="false">With signal only</button>
 <button class="chip" id="ffit" data-fit aria-pressed="true" title="Size the meters so they all fit on the screen">Fit to screen</button><input id="size" type="range" min="0" max="100" step="1" aria-label="Meter size" hidden>
-<button class="btn" data-go="/settings">Setup</button><button class="btn" data-go="/">Back to the recorder</button></header>
+<button class="btn" data-go="/calendar">Calendar</button><button class="btn" data-go="/settings">Setup</button><button class="btn" data-go="/">Back to the recorder</button></header>
 <p class="hint">Live input levels for line checks and patch checks. Opening this page records nothing: when no recording is running, VSC only listens while the page is open. The coloured line on each meter is the silence threshold from Setup: a channel that stays below it is not kept in a recording. Each strip shows the recorded channel, the console channel that feeds it and its name, as set in the channel map.</p>
 <div id="dl"></div>
 <div id="note"></div>
@@ -75,8 +75,11 @@ function layout(force){
     var rows=1,cols=n;
     for(rows=1;rows<=8;rows++){cols=Math.ceil(n/rows);w=(W-gap*(cols-1))/cols;if(w>=58) break;}
     if(w<58){rows=8;cols=Math.max(1,Math.floor((W+gap)/(46+gap)));w=46;}
-    tight=w<70;var over=tight?90:124;
-    h=Math.max(48,Math.min(420,(H-gap*(rows-1))/rows-over));
+    tight=w<70;g.classList.toggle('tight',tight);
+    /* measure a real strip so the rows end exactly at the bottom of the window */
+    var s0=null;for(var k2 in S.els){if(S.els[k2].e.style.display!=='none'){s0=S.els[k2].e;break;}}
+    var over=s0?s0.offsetHeight-s0.querySelector('.bar').offsetHeight:(tight?90:124);
+    h=Math.max(48,Math.min(420,Math.floor((H-gap*(rows-1))/rows-over)));
     g.style.gridTemplateColumns='repeat('+cols+',minmax(0,'+Math.min(w,150).toFixed(1)+'px))';g.style.justifyContent='center';
   }else{
     w=46+Z.size*1.1;h=60+Z.size*3.6;tight=w<70;
@@ -96,11 +99,11 @@ function info(st){
   var eh=errs.map(function(e){return '<div class="note err"><div>'+esc(e)+'</div></div>';}).join('');
   if(eh!==S.eh){S.eh=eh;$('errs').innerHTML=eh;}
   var w=((au.windows||st.auto_windows)||[]);
-  var h='<section class="glass card"><div class="row"><h2 class="grow">Automatic recording</h2><span class="st '+(au.enabled?'ok':'')+'"><span class="dot"></span>'+(au.enabled?'On':'Off')+'</span></div><div class="kv">'
+  var h='<section class="glass card"><div class="row"><h2 class="grow">Automatic recording</h2><span class="st '+(au.enabled||au.planned?'ok':'')+'"><span class="dot"></span>'+(au.enabled?'On':au.planned?'Planned':'Off')+'</span></div><div class="kv">'
     +'<span>Next</span><b>'+(au.next?esc(whenT(new Date(au.next))):'no time set')+'</b>'
     +(au.active?'<span>Now</span><b>'+esc(au.note||'in a window')+(au.until?' · ends '+esc(new Date(au.until).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})):'')+'</b>':(au.note&&au.note!=='off'?'<span>Note</span><b>'+esc(au.note)+'</b>':''))
     +'<span>Times</span><b>'+(w.length?w.map(function(x){return esc(x.day.charAt(0).toUpperCase()+x.day.slice(1))+' '+esc(clock12(x.start))+' – '+esc(clock12(x.stop))+(x.stop_on?', or on '+esc(x.stop_on)+(x.stop_after?' after '+esc(clock12(x.stop_after)):''):'');}).join('<br>'):'none yet')+'</b>'
-    +'<span>Change</span><b>in Setup, under Schedule</b></div></section>';
+    +'<span>Change</span><b>weekly times in Setup, single dates in the Calendar</b></div></section>';
   h+='<section class="glass card"><h2>Archive</h2><div class="kv">'
     +'<span>State</span><b class="'+(o.state==='failing'?'bad':'')+'">'+esc(o.state==='idle'?'up to date':o.state==='off'?'off: recordings stay on this Mac':o.state||'–')+'</b>'
     +(o.state==='copying'?'<span>Copying</span><b>'+esc(o.session)+' · '+(o.done_gb||0).toFixed(1)+' of '+(o.total_gb||0).toFixed(1)+' GB</b>':'')
