@@ -80,13 +80,13 @@ def home(tmp_path, monkeypatch):
 
 
 def test_frames_match_the_consoles_own_app():
-    # byte for byte what Mixing Station sent a dLive on V2.12 (its handles, its UDP port)
-    assert (D.e_frame(b"\x01\x03\xd7\x01") + D.e_frame(b"\x04\x03\xd7\x01")).hex() == "e000040103d701e7e000040403d701e7"
-    assert D.f0(1, 0, 0x64, 4, b"DR Box Identification\0").hex() == \
-        "f000010000006400040016445220426f78204964656e74696669636174696f6e00f7"
-    assert D.f1(0, 7, 0x64, 0x100).hex() == "f1000000000007000000640000010000000000f8"
-    assert D.f1(1, 0, 0xb26, 4, b"Channel Mapper\0").hex() == \
-        "f100010000000000000b26000000040000000f4368616e6e656c204d617070657200f8"
+    # byte for byte what the console maker's editor sent a dLive on V2.12 (its reply addresses, its UDP port)
+    assert (D.e_frame(b"\x01\x03\xc8\x2a") + D.e_frame(b"\x04\x03")).hex() == "e000040103c82ae7e000020403e7"
+    assert D.f0(1, 0, 0xa5d5, 4, b"DR Box Identification\0").hex() == \
+        "f00001" "0000" "a5d5" "0004" "0016" "445220426f78204964656e74696669636174696f6e00" "f7"
+    assert D.f1(1, 7, 0xa5d5, 0x100).hex() == "f10001" "00000007" "0000a5d5" "00000100" "00000000" "f8"
+    assert D.f1(1, 0, 3, 4, b"Channel Mapper\0").hex() == \
+        "f10001" "00000000" "00000003" "00000004" "0000000f" "4368616e6e656c204d617070657200" "f8"
     # "send me your state", as the console maker's editor asked the Channel Mapper (its 125 bytes, then 7 short ones)
     frm, param, data = D.dump_request()[0]
     assert D.f1(1, 0x55, frm, param, data).hex() == (

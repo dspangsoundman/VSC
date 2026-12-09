@@ -2,8 +2,9 @@
 
 READ ONLY. This opens one short session with the MixRack (TCP 51321), asks two questions
 (what are you, and what is your input patching), says goodbye and closes. It never changes
-anything on the console. Every message is one the console's own remote apps send when they
-connect, byte for byte apart from our reply address; nothing here is guessed.
+anything on the console. The session is a short part of what the console maker's own editor
+sends when it connects, in the same order, byte for byte apart from our reply addresses;
+nothing here is guessed.
 
 A MixRack protects itself from clients that send it nonsense, and recovering can need a power
 cycle. So this module is deliberately strict:
@@ -23,7 +24,6 @@ Wire format (big-endian):
 import json
 import os
 import socket
-import threading
 import time
 
 PORT = 51321
@@ -202,9 +202,9 @@ def plan(udp_port=0xC000):
     """The exact bytes a successful read sends, in order, for showing before a first run.
     Object ids are the rack's answers; 7 and 0x55 are what a dLive on V2.12 has given."""
     box, cm = 7, 0x55
-    return [("hello", e_frame(b"\x01\x03" + udp_port.to_bytes(2, "big")) + e_frame(b"\x04\x03" + udp_port.to_bytes(2, "big"))),
+    return [("hello", e_frame(b"\x01\x03" + udp_port.to_bytes(2, "big")) + e_frame(b"\x04\x03")),
             ("find 'DR Box Identification'", f0(1, 0, H_BOX, P_LOOKUP, b"DR Box Identification\0")),
-            ("ask its name and firmware", f1(0, box, H_BOX, P_IDENT)),
+            ("ask its name and firmware", f1(1, box, H_BOX, P_IDENT)),
             ("find 'Channel Mapper'", f1(1, 0, H_FIND, P_LOOKUP, b"Channel Mapper\0")),
             ("ask for its state (the patching)", b"".join(f1(1, cm, frm, param, data) for frm, param, data in dump_request())),
             ("goodbye", e_frame(b"BYE"))]
@@ -222,9 +222,8 @@ def read_vsc_patch(host, timeout=3.0, port=PORT):
     _last["t"] = time.time()
     log = _Log()
     log("host", "%s:%d" % (host, port))
-    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    udp.bind(("", 0))
-    udp.settimeout(0.2)
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)      # the hello names a UDP port for meters:
+    udp.bind(("", 0))                                            # ours is open, and whatever arrives is dropped
     uport = udp.getsockname()[1]
     try:
         tcp = socket.create_connection((host, port), timeout=timeout)
@@ -233,7 +232,7 @@ def read_vsc_patch(host, timeout=3.0, port=PORT):
         log("connect-failed", str(e))
         raise Failed("could not reach the MixRack at %s (%s). Nothing was sent." % (host, e))
     tcp.settimeout(0.25)
-    buf, frames, alive = bytearray(), [], threading.Event()
+    buf, frames = bytearray(), []
     sent = {"any": False}
 
     def send(b, tag):
@@ -269,29 +268,15 @@ def read_vsc_patch(host, timeout=3.0, port=PORT):
             buf = bytearray(rest)
             frames.extend(got)
 
-    def keepalive(rack_udp):
-        while not alive.is_set():
-            try:
-                udp.sendto(e_frame(b"\x03"), (host, rack_udp))
-            except OSError:
-                pass
-            t = time.time() + 1.0
-            while time.time() < t and not alive.is_set():
-                try:
-                    udp.recvfrom(65536)           # meters: read and dropped
-                except (socket.timeout, OSError):
-                    pass
-
     try:
-        send(e_frame(b"\x01\x03" + uport.to_bytes(2, "big")) + e_frame(b"\x04\x03" + uport.to_bytes(2, "big")), "hello")
+        send(e_frame(b"\x01\x03" + uport.to_bytes(2, "big")) + e_frame(b"\x04\x03"), "hello")
         r = expect("hello", lambda f: f[0] == "E" and f[4][:2] == b"\x02\x03" and len(f[4]) == 4)
         expect("hello (second part)", lambda f: f[0] == "E" and f[4] == b"\x05\x03")
-        threading.Thread(target=keepalive, args=(int.from_bytes(r[4][2:4], "big"),), daemon=True).start()
 
         send(f0(1, 0, H_BOX, P_LOOKUP, b"DR Box Identification\0"), "find box")
         r = expect("find the MixRack's identification", lambda f: f[0] == "F1" and f[1] == H_BOX and f[3] == P_FOUND and len(f[4]) == 4)
         box = int.from_bytes(r[4], "big")
-        send(f1(0, box, H_BOX, P_IDENT), "ident")
+        send(f1(1, box, H_BOX, P_IDENT), "ident")
         r = expect("identification", lambda f: f[0] == "F1" and f[1] == H_BOX and f[2] == box and f[3] == P_FOUND)
         ident = r[4].rstrip(b"\0").decode("latin1")
         log("ident", ident)
@@ -323,7 +308,6 @@ def read_vsc_patch(host, timeout=3.0, port=PORT):
         set_latch(str(e))
         raise Failed(str(e), sent=True)
     finally:
-        alive.set()
         try:
             tcp.close()
         finally:
