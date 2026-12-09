@@ -77,6 +77,16 @@ Setup also has the silence threshold (a channel that stays below it is treated a
 
 Pick a session on the left. A service that was split by ProPresenter shows its parts and sections: pick a song and press play, and the recording goes back out of the same device into your console. Right-click a section to play from there or loop it, **Songs only** skips the talking, and the star keeps a session from ever being cleared. A session with no sections (not split by ProPresenter, or ProPresenter never changed) shows one timeline across the full width of the page instead.
 
+## Loops and the heatmap
+
+To work on one instrument you usually want a short stretch where it is playing, going round and round.
+
+- **Loop a section:** the loop button under the title loops the section you are in. Right-click a section for **Loop this section** or **Loop from the playhead to here**.
+- **Loop any stretch:** under the timeline of the section you are in is a thin bar. Drag across it and that stretch loops. Click the bar to stop looping.
+- **Heatmap:** press **Heatmap** and pick a channel. The timeline is coloured by how loud that channel was: nothing where it is quiet, blue to red as it gets louder. The bar under it marks the **hot stretches**, where the channel is within 15 dB of its loudest moment in the recording for more than a moment. Click one and it loops. So for the snare: pick Snare, click a marked stretch, press play.
+
+The first time you pick a channel VSC reads its audio to work out the levels (about a second for every 15 minutes of recording) and keeps the result, so it is instant after that. It does not read anything new while a recording is running.
+
 ## While recording
 
 - **Pause.** Press Pause for a stretch of dead time. The recording stays open and nothing is written until you press Resume; the gap is simply left out of the files, and song and slide times still line up.

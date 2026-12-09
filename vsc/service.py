@@ -40,7 +40,7 @@ import numpy as np
 import soundfile as sf
 
 from vsc import __version__, keychain, offload, pco
-from vsc import dlive
+from vsc import dlive, levels
 from vsc.player import Converter, Reader, Regions
 from vsc.session import Session, db
 
@@ -1416,6 +1416,7 @@ def delete_session(sid):
             return False, "that recording is marked Keep: unstar it first"
         for d in dirs:
             shutil.rmtree(d)
+        shutil.rmtree(os.path.join(ROOT, "levels", sid), ignore_errors=True)
         _meta_cache.clear()
         log("deleted", session=sid, places=len(dirs))
     return True, "deleted"
@@ -1469,9 +1470,37 @@ def catalog_view(sid):
                                started=m.get("started"))
     out["notes"] = notes_get(sid)
     out["pauses"] = m.get("pauses") or []
+    out["channels"] = session_channels(m)
     out["session"] = {"id": sid, "label": m.get("label") or "", "tags": m.get("tags") or [], "plan": m.get("plan"),
                       "split": split, "seconds": round(secs, 2), "started": m.get("started"),
                       "names": {k: name_of(v) for k, v in (m.get("names") or {}).items()}}
+    return out
+
+
+def session_channels(m):
+    """The channels a recording really holds: [{ch, name, peak_db}], loudest moment of each."""
+    names, out = m.get("names") or {}, []
+    for ch in range(1, max((s["channels"] for s in m.get("segments") or []), default=0) + 1):
+        ref = levels.reference_db(m, ch)
+        if ref is not None:
+            out.append({"ch": ch, "name": name_of(names.get(str(ch)) or names.get(ch) or ""), "peak_db": ref})
+    return out
+
+
+def levels_view(sid, ch, a, b, n=400):
+    """GET /api/levels/<id>?ch=&a=&b=&n=: one channel's levels over a stretch, and where it is hot.
+    Nothing new is read from disk while a recording is running: only what is already worked out."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", sid) or sid.startswith("."):
+        raise ValueError("no such recording")
+    try:
+        sdir, _ = session_dir(sid)
+    except RuntimeError as e:
+        raise ValueError(str(e))
+    meta = _meta(os.path.join(sdir, "session.json"))
+    out = levels.channel_levels(sdir, meta, int(ch), os.path.join(ROOT, "levels", sid), float(a), float(b), int(n),
+                                compute=st["state"] == "idle")
+    if out["pending"] and st["state"] != "idle":
+        out["detail"] = "Levels are worked out when no recording is running."
     return out
 
 
@@ -2196,6 +2225,13 @@ class H(BaseHTTPRequestHandler):
             if v is None:
                 return self._send(404, {"detail": "no such session"})
             return self._send(200, v)
+        if p.startswith("/api/levels/"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                return self._send(200, levels_view(p.rsplit("/", 1)[1], q["ch"][0], q.get("a", ["0"])[0],
+                                                   q["b"][0], q.get("n", ["400"])[0]))
+            except (KeyError, ValueError, IndexError, FileNotFoundError, OSError) as e:
+                return self._send(400, {"detail": "no levels: %s" % e})
         if p == "/api/plans":
             c = cache_get("plans.json") or {"plans": [], "received": None}
             return self._send(200, dict(c, age_s=round(time.time() - c["received"]) if c.get("received") else None))
