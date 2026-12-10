@@ -401,14 +401,15 @@ function loadHeat(s){
     if(S.lv.again) setTimeout(render,250);
   }).catch(function(e){S.lvBusy=null;if(S.lv&&S.lv.key===k){S.lv={key:k,d:null,err:e.message||String(e)};render();}});
 }
-function setHeat(ch){S.heat=ch;S.lv=null;S.menu=null;H={};render();}
+function setHeat(ch){if(ch!==S.heat&&S.wid){S.wid=null;S.wloop=null;}S.heat=ch;S.lv=null;S.menu=null;H={};render();}   /* a loop that keeps playing is no longer that channel's saved one */
 function setLoop(a,b){
   if(b-a<0.5) return toast('That loop would be shorter than half a second.','err');
   S.loop=[a,b];S.wloop=null;S.wid=null;S.songs=false;go(a);applyRegions();
 }
 /* loops made in the waveform window are kept with the recording and stay in the loop bar, green */
 function r2(v){return Math.round(v*100)/100;}
-function savedLoops(){var c=S.cat[S.sel];return (c&&c.loops)||[];}
+function savedLoops(){var c=S.cat[S.sel],h=heatCh();if(!h||!c||!c.loops) return [];          /* a saved loop belongs to the channel it was made on */
+  return c.loops.filter(function(l){return l.ch==null||l.ch===h.ch;});}
 function loopApi(body){var id=S.sel;body.session=id;return post('/api/loops',body).then(function(r){if(S.cat[id]) S.cat[id].loops=r.loops;H={};return r;});}
 function saveLoop(ch){var L=S.loop.slice(),id=S.sel;S.wid=null;
   loopApi({action:'add',a:L[0],b:L[1],ch:ch}).then(function(r){if(S.sel===id&&S.loop&&S.loop[0]===L[0]&&S.loop[1]===L[1]) S.wid=r.id;toast('Loop saved. It stays in the loop bar, in green.','ok');render();}).catch(fail);}
