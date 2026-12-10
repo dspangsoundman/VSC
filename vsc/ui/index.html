@@ -295,9 +295,9 @@ button.stoprec{background:linear-gradient(160deg,var(--sheen),transparent 50%) p
 .lane .hot{position:absolute;top:4px;bottom:4px;min-width:6px;min-height:0;padding:0;border:0;border-radius:4px;background:color-mix(in srgb,var(--warn) 60%,transparent);box-shadow:none;cursor:pointer}
 .lane .hot:hover{background:var(--warn);filter:none}
 .lane .lp{position:absolute;top:1px;bottom:1px;border:2px solid var(--gold);background:color-mix(in srgb,var(--gold) 30%,transparent);border-radius:5px;pointer-events:none;box-sizing:border-box;min-width:4px}
-.lane .lh{position:absolute;top:0;bottom:0;width:16px;margin-left:-8px;cursor:ew-resize;touch-action:none}
-.lane .lh:after{content:"";position:absolute;left:6px;top:2px;bottom:2px;width:4px;border-radius:2px;background:var(--gold);box-shadow:0 0 0 1px rgba(0,0,0,.45)}
-.lane .lh:hover:after{background:var(--text)}
+.lane .lph{position:absolute;top:0;bottom:0;width:16px;margin-left:-8px;cursor:ew-resize;touch-action:none}
+.lane .lph:after{content:"";position:absolute;left:6px;top:2px;bottom:2px;width:4px;border-radius:2px;background:var(--gold);box-shadow:0 0 0 1px rgba(0,0,0,.45)}
+.lane .lph:hover:after{background:var(--text)}
 .menu input{min-height:var(--tap);border-radius:var(--r-md);border:1px solid var(--border2);background:var(--bg);color:var(--text);font:inherit;padding:0 .8rem;user-select:text;outline:0;min-width:0}
 .menu input:focus{border-color:var(--accent)}
 .menu .kinds{display:flex;gap:.3rem;padding:0 .1rem}.menu .kinds button{flex:1;justify-content:center;border:1px solid var(--border2)}
@@ -306,8 +306,8 @@ button.stoprec{background:linear-gradient(160deg,var(--sheen),transparent 50%) p
 .menu hr{border:0;border-top:1px solid var(--border2);margin:.2rem .3rem;width:auto}
 .lane .sv{position:absolute;top:2px;bottom:2px;min-width:6px;min-height:0;padding:0;border:0;border-radius:4px;background:var(--ok);box-shadow:0 0 0 1px rgba(0,0,0,.55);cursor:pointer}
 .lane .sv:hover{background:var(--ok-top);filter:none}
-.lane .lp.wv{border-color:var(--text);background:color-mix(in srgb,var(--ok) 45%,transparent)}
-.lane .lh.wv:after{background:var(--text)}
+.lane .lp.gr{border-color:var(--text);background:color-mix(in srgb,var(--ok) 45%,transparent)}
+.lane .lph.gr:after{background:var(--text)}
 /* the waveform window: one channel across the whole width */
 .wv-scrim{position:fixed;inset:0;z-index:18;background:var(--scrim);display:flex;align-items:center;padding:1.2rem}
 .wv{width:100%;display:flex;flex-direction:column;gap:.5rem;padding:.8rem 1rem 1rem;background:linear-gradient(135deg,var(--sheen),transparent 45%),var(--glass-strong);-webkit-backdrop-filter:blur(var(--blur-float)) saturate(170%);backdrop-filter:blur(var(--blur-float)) saturate(170%);border:1px solid var(--glass-edge);border-radius:var(--r-panel);box-shadow:var(--lift-3);min-width:0;padding:1rem 1.2rem 1.1rem}
@@ -442,12 +442,18 @@ function wvZoom(f,at){var w=S.wv,span=w.b-w.a;if(at==null){var P=pos();at=P>w.a&
   var k=(at-w.a)/span,ns=Math.max(Math.min(1,w.d),Math.min(w.d,span*f));wvView(at-k*ns,ns);render();}
 function wvFetch(kind){var w=S.wv,cv=$('wvmain');if(!w||!cv||w['w'+kind]) return;
   var n=Math.max(200,Math.round(cv.clientWidth)),a=kind==='over'?w.t:w.a,b=kind==='over'?w.t+w.d:w.b,key=[a.toFixed(2),b.toFixed(2),n].join('|');
-  if(w['k'+kind]===key) return;w['k'+kind]=key;
+  if(w['k'+kind]===key) return;
+  if(kind==='over'){if(!w.data||w.data.pending) return;                   /* one read at a time: the strip waits for the main view */
+    if(w.kdata===key){w.kover=key;w.over=w.data;return;}}                 /* not zoomed: the same picture */
+  w['k'+kind]=key;
+  var again=function(ms){w['k'+kind]=null;w['w'+kind]=true;setTimeout(function(){w['w'+kind]=false;if(S.wv===w){wvFetch(kind);render();}},ms);};
   api('GET','/api/wave/'+encodeURIComponent(S.sel)+'?ch='+w.ch+'&a='+a.toFixed(3)+'&b='+b.toFixed(3)+'&n='+n).then(function(d){
-    if(S.wv!==w||w['k'+kind]!==key) return;w[kind]=d;w.err=null;
-    if(d.pending&&!d.detail){w['k'+kind]=null;w['w'+kind]=true;setTimeout(function(){w['w'+kind]=false;if(S.wv===w) wvFetch(kind);},400);}
+    if(S.wv!==w||w['k'+kind]!==key) return;w[kind]=d;w['e'+kind]=0;if(kind==='data') w.err=null;
+    if(d.pending&&!d.detail) again(400);
     render();
-  }).catch(function(e){if(S.wv===w){w.err=e.message||String(e);render();}});}
+  }).catch(function(e){if(S.wv!==w||w['k'+kind]!==key) return;
+    w['e'+kind]=(w['e'+kind]||0)+1;                                       /* try again a few times before saying so */
+    if(w['e'+kind]<4) again(700);else{w['k'+kind]=null;if(kind==='data') w.err=e.message||String(e);render();}});}
 function wvPaint(cv,d,a,b,main){var w=S.wv,dpr=window.devicePixelRatio||1,W=cv.clientWidth,Hh=cv.clientHeight;if(!W||!Hh) return;
   if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(Hh*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(Hh*dpr);}
   var g=cv.getContext('2d'),cs=getComputedStyle(document.documentElement),col=function(n){return cs.getPropertyValue(n).trim();};
@@ -473,7 +479,8 @@ function wvPaint(cv,d,a,b,main){var w=S.wv,dpr=window.devicePixelRatio||1,W=cv.c
 }
 function drawWave(){var w=S.wv,m=$('wvmain'),o=$('wvover');if(!w||!m||!o) return;
   wvPaint(o,w.over,w.t,w.t+w.d,false);wvPaint(m,w.data,w.a,w.b,true);
-  wvFetch('over');clearTimeout(w.ft);if(!w.data) wvFetch('data');else w.ft=setTimeout(function(){if(S.wv===w&&!w.drag) wvFetch('data');},140);}
+  clearTimeout(w.ft);if(!w.data) wvFetch('data');else w.ft=setTimeout(function(){if(S.wv===w&&!w.drag) wvFetch('data');},140);
+  wvFetch('over');}
 function wvDown(e){var w=S.wv,T=e.target;if(e.button>0) return;
   if(T.id==='wvover'){w.drag={kind:'pan'};wvPan(e);e.preventDefault();return;}
   if(T.id!=='wvmain') return;
@@ -515,10 +522,10 @@ function laneHtml(s){
   if(hv&&hv.d) hv.d.regions.forEach(function(r){h+=band('button','hot',r[0],r[1],' data-hot="'+r[0]+','+r[1]+'" aria-label="Loop '+mmss(r[0]-s.t)+' to '+mmss(r[1]-s.t)+'" title="Loop '+mmss(r[0]-s.t)+' – '+mmss(r[1]-s.t)+'"');});
   savedLoops().forEach(function(l){h+=band('button','sv',l.a,l.b,' data-saved="'+esc(l.id)+'" aria-label="Saved loop '+mmss(l.a-s.t)+' to '+mmss(l.b-s.t)+'" title="Saved loop '+mmss(l.a-s.t)+' – '+mmss(l.b-s.t)+'. Click to loop it; right-click to remove it."');});
   var L=S.lsel?[Math.min(S.lsel.a,S.lsel.b),Math.max(S.lsel.a,S.lsel.b)]:S.loop;
-  var gw=!S.lsel&&isW()||S.lsel&&S.lsel.green?' wv':'';
+  var gw=!S.lsel&&isW()||S.lsel&&S.lsel.green?' gr':'';
   if(L){h+=band('span','lp'+gw,L[0],L[1]);
-    if(L[0]>=s.t-0.01&&L[0]<=s.t+s.d) h+='<i class="lh'+gw+'" data-lh="a" title="Drag to move the start of the loop" style="left:'+((L[0]-s.t)/s.d*100).toFixed(3)+'%"></i>';
-    if(L[1]>=s.t&&L[1]<=s.t+s.d+0.01) h+='<i class="lh'+gw+'" data-lh="b" title="Drag to move the end of the loop" style="left:'+((L[1]-s.t)/s.d*100).toFixed(3)+'%"></i>';}
+    if(L[0]>=s.t-0.01&&L[0]<=s.t+s.d) h+='<i class="lph'+gw+'" data-lh="a" title="Drag to move the start of the loop" style="left:'+((L[0]-s.t)/s.d*100).toFixed(3)+'%"></i>';
+    if(L[1]>=s.t&&L[1]<=s.t+s.d+0.01) h+='<i class="lph'+gw+'" data-lh="b" title="Drag to move the end of the loop" style="left:'+((L[1]-s.t)/s.d*100).toFixed(3)+'%"></i>';}
   if(S.lsel&&S.lsel.moved) hint='Loop '+mmss(L[0]-s.t)+' – '+mmss(L[1]-s.t)+' ('+(L[1]-L[0]).toFixed(1)+' s)';
   else if(S.loop&&inLoop(s)) hint='Looping '+mmss(Math.max(S.loop[0],s.t)-s.t)+' – '+mmss(Math.min(S.loop[1],s.t+s.d)-s.t)+'. Drag either end to adjust it. Click the bar to stop looping, or drag a new stretch.';
   else if(hc&&S.lv&&S.lv.err) hint='No levels: '+S.lv.err;

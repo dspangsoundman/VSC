@@ -5,6 +5,7 @@ kept as a small file beside VSC's other working files (never inside the recordin
 those: the levels of any stretch, and the stretches where the channel is "hot".
 """
 import os
+import threading
 import time
 
 import numpy as np
@@ -20,6 +21,22 @@ ONE_LEVEL_DB = 25.0  # a channel at one level throughout is "playing" within thi
 GAP_S = 2.5          # hot moments closer together than this are one stretch
 PAD_S = 0.3          # a stretch starts a little before its first hit and ends a little after its last
 MIN_S = 1.5          # a single hit on its own is not a stretch
+
+
+_locks, _locks_guard = {}, threading.Lock()
+
+
+def _file_lock(path):
+    """One reader per kept file: a second request for the same one waits and then finds it kept,
+    in place of reading the same audio twice and tripping over the first one's file."""
+    with _locks_guard:
+        return _locks.setdefault(path, threading.Lock())
+
+
+def _keep(arr, path):
+    tmp = "%s.tmp%d-%d" % (path, os.getpid(), threading.get_ident())
+    arr.tofile(tmp)
+    os.replace(tmp, path)
 
 
 def _bins(frames, rate):
@@ -50,24 +67,28 @@ def segment_levels(sdir, seg, ch, cache_dir, compute=True):
     if ch in (seg.get("silent") or []) or ch > seg["channels"]:
         return np.full(n, QUIET, dtype=np.uint8)
     cp = os.path.join(cache_dir, "%s-ch%02d.u8" % (seg["dir"], ch))
-    try:
-        a = np.fromfile(cp, dtype=np.uint8)
-        if len(a) == n:
+
+    def kept():
+        try:
+            a = np.fromfile(cp, dtype=np.uint8)
+            return a if len(a) == n else None
+        except (FileNotFoundError, OSError):
+            return None
+    a = kept()
+    if a is not None or not compute:
+        return a
+    with _file_lock(cp):
+        a = kept()
+        if a is not None:
             return a
-    except (FileNotFoundError, OSError):
-        pass
-    if not compute:
-        return None
-    p = os.path.join(sdir, seg["dir"], "ch%02d.flac" % ch)
-    if not os.path.isfile(p):
-        return np.full(n, QUIET, dtype=np.uint8)
-    a = read_segment(p, seg["rate"])
-    a = a[:n] if len(a) >= n else np.concatenate([a, np.full(n - len(a), QUIET, dtype=np.uint8)])
-    os.makedirs(cache_dir, exist_ok=True)
-    tmp = cp + ".tmp%d" % os.getpid()
-    a.tofile(tmp)
-    os.replace(tmp, cp)
-    return a
+        p = os.path.join(sdir, seg["dir"], "ch%02d.flac" % ch)
+        if not os.path.isfile(p):
+            return np.full(n, QUIET, dtype=np.uint8)
+        a = read_segment(p, seg["rate"])
+        a = a[:n] if len(a) >= n else np.concatenate([a, np.full(n - len(a), QUIET, dtype=np.uint8)])
+        os.makedirs(cache_dir, exist_ok=True)
+        _keep(a, cp)
+        return a
 
 
 def reference_db(meta, ch):
@@ -250,23 +271,32 @@ def segment_wave(sdir, seg, ch, cache_dir, compute=True):
     if ch in (seg.get("silent") or []) or ch > seg["channels"]:
         return np.zeros((n, 2), dtype=np.int16)
     cp = os.path.join(cache_dir, "%s-ch%02d.w16" % (seg["dir"], ch))
-    try:
-        a = np.fromfile(cp, dtype=np.int16)
-        if len(a) == n * 2:
-            return a.reshape(n, 2)
-    except (FileNotFoundError, OSError):
-        pass
-    if not compute:
-        return None
+
+    def kept():
+        try:
+            a = np.fromfile(cp, dtype=np.int16)
+            return a.reshape(n, 2) if len(a) == n * 2 else None
+        except (FileNotFoundError, OSError):
+            return None
+    a = kept()
+    if a is not None or not compute:
+        return a
+    with _file_lock(cp):
+        a = kept()
+        if a is not None:
+            return a
+        a = _read_and_keep_wave(sdir, seg, ch, cache_dir, cp, n, step)
+    return a
+
+
+def _read_and_keep_wave(sdir, seg, ch, cache_dir, cp, n, step):
     p = os.path.join(sdir, seg["dir"], "ch%02d.flac" % ch)
     if not os.path.isfile(p):
         return np.zeros((n, 2), dtype=np.int16)
     a = read_wave(p, seg["rate"])
     a = a[:n] if len(a) >= n else np.concatenate([a, np.zeros((n - len(a), 2), dtype=np.int16)])
     os.makedirs(cache_dir, exist_ok=True)
-    tmp = cp + ".tmp%d" % os.getpid()
-    a.tofile(tmp)
-    os.replace(tmp, cp)
+    _keep(a, cp)
     lstep, lp = max(1, int(seg["rate"] * BIN_S)), os.path.join(cache_dir, "%s-ch%02d.u8" % (seg["dir"], ch))
     if lstep == 10 * step and not os.path.exists(lp):          # ten of ours make one of the heatmap's
         m = _bins(seg["frames"], seg["rate"])
@@ -274,8 +304,7 @@ def segment_wave(sdir, seg, ch, cache_dir, compute=True):
         pk = np.concatenate([pk, np.zeros((-len(pk)) % 10, dtype=pk.dtype)]).reshape(-1, 10).max(axis=1)[:m] / float(FULL)
         lv = np.clip(np.round(-20.0 * np.log10(np.maximum(pk, 1e-9))), 0, QUIET).astype(np.uint8)
         if len(lv) == m:
-            lv.tofile(lp + ".tmp%d" % os.getpid())
-            os.replace(lp + ".tmp%d" % os.getpid(), lp)
+            _keep(lv, lp)
     return a
 
 

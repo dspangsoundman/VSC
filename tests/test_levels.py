@@ -121,3 +121,20 @@ def test_waveform(tmp_path):
     assert set(L.channel_wave(d, meta, 3, cache, 0, 40, n=10)["hi"]) == {0}
     cold = L.channel_wave(d, meta, 2, str(tmp_path / "cold"), 0, 40, n=10, compute=False)
     assert cold["pending"] and cold["hi"] == [None] * 10
+
+
+def test_two_readers_at_once(tmp_path):
+    """The page asks for the same stretch twice at the same moment; neither may fail."""
+    import threading
+    d, meta = make(tmp_path / "s")
+    cache, res = str(tmp_path / "cache"), []
+    def go():
+        try:
+            res.append(L.channel_wave(d, meta, 1, cache, 0, 40, n=100)["hi"])
+        except Exception as e:
+            res.append(e)
+    ts = [threading.Thread(target=go) for _ in range(6)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(res) == 6 and all(r == res[0] for r in res) and isinstance(res[0], list)
+    assert not [f for f in os.listdir(cache) if ".tmp" in f]
