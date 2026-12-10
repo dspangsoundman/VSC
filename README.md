@@ -13,7 +13,7 @@ What it does:
 
 Free for churches and other non-commercial use. Nobody may sell it or make money from it (see [License](#license)).
 
-**Status: early (0.5.0).** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The Mac app has been tested at that church: recording, playback, offload to a NAS and Planning Center. It has not yet run anywhere else, so expect rough edges and please report them.
+**Status: early (0.5.1).** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The Mac app has been tested at that church: recording, playback, offload to a NAS and Planning Center. It has not yet run anywhere else, so expect rough edges and please report them.
 
 ![The sessions list, a service split into its songs, and playback](docs/sessions.png)
 
@@ -91,10 +91,23 @@ Pick a session on the left. A service that was split by ProPresenter shows its p
 To work on one instrument you usually want a short stretch where it is playing, going round and round.
 
 - **Loop a section:** the loop button under the title loops the section you are in. Right-click a section for **Loop this section** or **Loop from the playhead to here**.
-- **Loop any stretch:** under the timeline of the section you are in is a thin bar. Drag across it and that stretch loops. Click the bar to stop looping.
-- **Heatmap:** press **Heatmap** and pick a channel. The timeline is coloured by how loud that channel was: nothing where it is quiet, blue to red as it gets louder. The bar under it marks the **hot stretches**, where the channel is within 15 dB of its loudest moment in the recording for more than a moment. Click one and it loops. So for the snare: pick Snare, click a marked stretch, press play.
+- **Loop any stretch:** under the timeline of the section you are in is a thin bar. Drag across it and that stretch loops. Drag either end of the loop to adjust it while it plays. Click the bar to stop looping.
+- **Heatmap:** press **Heatmap** and pick a channel. The timeline is coloured by how strong that channel was: nothing at its own background level, blue to red up to its own loud. The bar under it marks the stretches where the channel is **playing**. Click one and it loops. So for the snare: pick Snare, click a marked stretch, press play.
+
+A microphone that is not being played still hears the stage, so "playing" is judged per channel, not by one fixed level. VSC looks at how often each level occurs on that channel: the source itself, the bleed from the stage under it and the hiss of a quiet room each form a heap, and the line is put in the dip between the source and what lies under it. A quiet keyboard and a loud kick each get their own line; the hint under the bar says where it is. It gets more sure as you look at more of the recording on that channel.
 
 The first time you pick a channel VSC reads its audio to work out the levels (about a second for every 15 minutes of recording) and keeps the result, so it is instant after that. It does not read anything new while a recording is running.
+
+## Fixing the sections afterwards
+
+Sections come from ProPresenter and Planning Center, and sometimes they are wrong: two songs in one section, a section cut in the middle, or a recording made with no sections at all. Right-click a section (or press and hold on a touch screen):
+
+- **Rename…** gives it a new name, and says whether it is a song, a talk or something else (Songs only plays the songs).
+- **Split at the playhead** starts a new section where the playhead is. Put the playhead inside the section first.
+- **Join with the section before** makes one section of two.
+- **Back to the automatic sections** undoes all of it.
+
+Only the list of sections changes; the audio is never touched. The changes are kept with the recording, also in the archive.
 
 ## While recording
 

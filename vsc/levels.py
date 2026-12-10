@@ -12,7 +12,11 @@ import soundfile as sf
 
 BIN_S = 0.1          # one value every tenth of a second
 QUIET = 120          # stored as whole dB below full scale, 0..QUIET
-HOT_DB = 15.0        # hot = within this many dB of the channel's loudest moment in the recording
+NOTHING = 80         # this far below full scale or more is nothing at all (unpatched, muted): never counted
+SPLIT_DB = 8.0       # playing and not playing must sit at least this far apart to be told apart
+VALLEY = 0.6         # a second line needs a dip this deep between the source and the bleed under it
+SHARE = 0.05         # and each side of it at least this share of the loud levels
+ONE_LEVEL_DB = 25.0  # a channel at one level throughout is "playing" within this of its loudest moment
 GAP_S = 2.5          # hot moments closer together than this are one stretch
 PAD_S = 0.3          # a stretch starts a little before its first hit and ends a little after its last
 MIN_S = 1.5          # a single hit on its own is not a stretch
@@ -73,11 +77,76 @@ def reference_db(meta, ch):
     return max(pk) if pk else None
 
 
-def hot_regions(db, t0, ref_db, bin_s=BIN_S):
-    """Stretches of `db` (one value per bin, starting at t0 seconds) where the channel is hot."""
-    if ref_db is None or not len(db):
+def _otsu(h, lo, hi):
+    """The best line between two heaps of h[lo:hi] (index = dB below full scale, so the loud
+    heap is the low indexes): (k, loud mean, quiet mean), the loud heap being lo..k. None when
+    everything sits in one place."""
+    w = h[lo:hi].astype(np.float64)
+    if w.sum() <= 0:
+        return None
+    w /= w.sum()
+    x = np.arange(lo, hi, dtype=np.float64)
+    cw, cm = np.cumsum(w), np.cumsum(w * x)
+    tot = cm[-1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        between = (tot * cw - cm) ** 2 / (cw * (1.0 - cw))
+    between[~np.isfinite(between)] = -1.0
+    k = int(np.argmax(between))
+    if between[k] <= 0:
+        return None
+    return lo + k, cm[k] / cw[k], (tot - cm[k]) / (1.0 - cw[k])
+
+
+def signal_stats(vals, ref_db=None):
+    """Where one channel's own line between playing and not playing is.
+
+    vals: its stored levels (whole dB below full scale), as much of the recording as is worked
+    out. A mic that is not being played still hears the stage, so its levels fall in heaps: the
+    source itself, the bleed from the stage under it, and the hiss of a quiet room under that.
+      1. The line is first put where it parts the levels into two heaps best (Otsu's method on
+         the histogram). That alone separates "something" from the quiet room.
+      2. If the loud side is itself two heaps with a clear dip between them (the dip no higher
+         than VALLEY of the smaller heap's peak, each heap at least SHARE of it), the line moves
+         up to that dip: the source on top, the bleed below.
+    So a quiet keyboard and a loud kick each get their own line. With one heap only the channel
+    was the same throughout: playing if that level is near its loudest moment in the recording,
+    else background.
+
+    -> {thr_db, floor_db, top_db, split} or None when there is nothing to go on."""
+    v = np.asarray(vals)
+    v = v[v < NOTHING]
+    if len(v) < 10:
+        return None
+    h = np.bincount(v, minlength=NOTHING).astype(np.float64)
+    top = -float(np.percentile(v, 5))
+    first = _otsu(h, 0, NOTHING)
+    if first and first[2] - first[1] >= SPLIT_DB:
+        k, loud, quiet = first
+        sm = np.convolve(h, np.ones(5) / 5.0, mode="same")
+        second = _otsu(h, 0, k + 1)
+        if second and second[2] - second[1] >= SPLIT_DB:
+            k2 = second[0]
+            mass = h[:k + 1].sum()
+            if min(h[:k2 + 1].sum(), h[k2 + 1:k + 1].sum()) >= SHARE * mass:
+                pa, pb = int(np.argmax(sm[:k2 + 1])), k2 + 1 + int(np.argmax(sm[k2 + 1:k + 1]))
+                if pb - pa >= 2:
+                    dip = pa + int(np.argmin(sm[pa:pb + 1]))
+                    if sm[dip] <= VALLEY * min(sm[pa], sm[pb]):
+                        k, loud, quiet = dip, second[1], second[2]
+        return {"thr_db": -(k + 0.5), "floor_db": round(-float(quiet), 1),
+                "top_db": round(max(top, -float(loud)), 1), "split": True}
+    med = -float(np.median(v))
+    ref = ref_db if ref_db is not None else top
+    thr = ref - ONE_LEVEL_DB
+    return {"thr_db": round(thr, 1), "floor_db": round(min(med, thr) - 12.0, 1), "top_db": round(max(top, thr + 1.0), 1),
+            "split": False}
+
+
+def hot_regions(db, t0, thr_db, bin_s=BIN_S):
+    """Stretches of `db` (one value per bin, starting at t0 seconds) at or above thr_db."""
+    if thr_db is None or not len(db):
         return []
-    hot = np.flatnonzero(np.asarray(db) >= ref_db - HOT_DB)
+    hot = np.flatnonzero(np.asarray(db) >= thr_db)
     if not len(hot):
         return []
     out, a, b = [], hot[0], hot[0]
@@ -98,8 +167,10 @@ def hot_regions(db, t0, ref_db, bin_s=BIN_S):
 
 def channel_levels(sdir, meta, ch, cache_dir, a, b, n=400, budget_s=6.0, compute=True):
     """Levels of channel `ch` between a and b seconds of the recording, as n values in dB
-    (None where not worked out yet), with the hot stretches. Reading stops after budget_s and
-    says pending, so a long recording arrives a piece at a time."""
+    (None where not worked out yet), with the stretches where the channel is playing. The line
+    between playing and background comes from every level of this channel worked out so far in
+    the recording (see signal_stats). Reading stops after budget_s and says pending, so a long
+    recording arrives a piece at a time."""
     segs, t = [], 0.0
     for s in meta.get("segments") or []:
         d = s["frames"] / s["rate"]
@@ -110,15 +181,19 @@ def channel_levels(sdir, meta, ch, cache_dir, a, b, n=400, budget_s=6.0, compute
     ref = reference_db(meta, ch)
     nb = max(1, int(round((b - a) / BIN_S)))
     full = np.full(nb, np.nan, dtype=np.float32)          # the stretch at full resolution
-    pending, t_start = False, time.time()
+    pending, t_start, seen = False, time.time(), []
     for s0, s1, s in segs:
         if s1 <= a or s0 >= b:
+            lv = segment_levels(sdir, s, ch, cache_dir, compute=False)   # looked at before: it counts too
+            if lv is not None:
+                seen.append(lv)
             continue
         over = time.time() - t_start > budget_s
         lv = segment_levels(sdir, s, ch, cache_dir, compute=compute and not over)
         if lv is None:
             pending = True
             continue
+        seen.append(lv)
         step = max(1, int(s["rate"] * BIN_S)) / s["rate"]     # this segment's real bin length
         for k in range(nb):                                 # nearest stored bin for each of ours
             tt = a + (k + 0.5) * BIN_S
@@ -133,5 +208,9 @@ def channel_levels(sdir, meta, ch, cache_dir, a, b, n=400, budget_s=6.0, compute
         ok = part[~np.isnan(part)]
         vals.append(round(float(ok.max()), 1) if len(ok) else None)
     known = np.where(np.isnan(full), -float(QUIET), full)
-    return {"ch": ch, "a": round(a, 3), "b": round(b, 3), "db": vals, "ref_db": ref, "hot_db": HOT_DB,
-            "regions": hot_regions(known, a, ref), "pending": pending}
+    stats = signal_stats(np.concatenate(seen), ref) if seen and ref is not None else None
+    out = {"ch": ch, "a": round(a, 3), "b": round(b, 3), "db": vals, "ref_db": ref,
+           "thr_db": None, "floor_db": None, "top_db": None, "split": False,
+           "regions": hot_regions(known, a, stats["thr_db"]) if stats else [], "pending": pending}
+    out.update(stats or {})
+    return out

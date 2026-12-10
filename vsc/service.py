@@ -105,7 +105,7 @@ def clock_label(epoch):
     return "%d:%02d %s" % (lt.tm_hour % 12 or 12, lt.tm_min, "AM" if lt.tm_hour < 12 else "PM")
 
 
-def build_parts(seconds, slides=(), timeline=(), split=True, label="", started=None):
+def build_parts(seconds, slides=(), timeline=(), split=True, label="", started=None, custom=None):
     """The sections of a recording, grouped into parts, as the page draws them:
     [{name, at, sections: [{t, d, title, kind, lines: [{t, title}]}]}], times in seconds from
     the start of the recording.
@@ -113,13 +113,24 @@ def build_parts(seconds, slides=(), timeline=(), split=True, label="", started=N
         its lyric slides); without a slide log from the catalog's timeline (Live Link item
         times); with neither, or when the recording was not split, one section for the whole.
       - parts: when the timeline shows more than one service, a new part starts at the first item
-        of each service and everything before the first service is "Rehearsal"; else one part."""
+        of each service and everything before the first service is "Rehearsal"; else one part.
+      - custom: the sections as someone changed them afterwards ([{t, title, kind}]); they
+        replace the automatic ones, and a song's lyric lines fall into whichever holds them."""
     seconds = max(0.0, float(seconds or 0))
     whole = [{"t": 0.0, "d": round(seconds, 2), "title": label or "Recording", "kind": "item", "lines": []}]
     tl = sorted(({**m, "t": max(0.0, float(m.get("t") or 0))} for m in timeline or [] if m.get("t") is not None),
                 key=lambda m: m["t"])
     flat = []
-    if split and slides:
+    if custom:
+        flat = [{"t": max(0.0, float(c["t"])), "title": c.get("title") or "", "kind": c.get("kind") or "item",
+                 "lines": [], "pres": None} for c in sorted(custom, key=lambda c: float(c["t"]))
+                if float(c["t"]) < seconds or not seconds]
+        for j in (jumps(slides) if split and slides else []):
+            if j["kind"] == "line":
+                own = [x for x in flat if x["t"] <= j["t"] + 1e-6]
+                if own:
+                    own[-1]["lines"].append({"t": j["t"], "title": j["title"]})
+    elif split and slides:
         for j in jumps(slides):
             if j["kind"] == "line":
                 if flat and flat[-1]["pres"] == j.get("pres"):
@@ -143,7 +154,7 @@ def build_parts(seconds, slides=(), timeline=(), split=True, label="", started=N
             if end - x["t"] < 0.05 and i + 1 < len(flat):
                 continue                                   # two presentations at the same moment: keep the later
             secs.append({"t": round(x["t"], 2), "d": round(end - x["t"], 2), "title": x["title"], "kind": x["kind"],
-                         "lines": x["lines"]})
+                         "lines": [ln for ln in x["lines"] if ln["t"] < end] if custom else x["lines"]})
     # parts, at the first item of each service
     firsts = []
     for m in tl:
@@ -674,11 +685,70 @@ def pending_sessions():
     return out
 
 
+arch = {"ok": None, "why": "", "path": None, "watch": False}
+NOT_ANSWERING = ("the archive is not answering. If macOS is asking whether VSC may use that drive or "
+                 "network volume, choose Allow")
+
+
+def archive_watch():
+    """Looks at the archive folder every few seconds from a thread of its own, so nothing else
+    has to wait on a drive or share that does not answer (a share that dropped, or macOS holding
+    the folder until someone answers its permission question)."""
+    arch["watch"] = True
+    while not stop.is_set():
+        p = cfg.get("archive_path")
+        if not p:
+            arch.update(ok=None, why="", path=None)
+            stop.wait(2)
+            continue
+        box = {}
+
+        def look(p=p, box=box):
+            try:
+                box["there"] = os.path.isdir(p)
+                if box["there"]:
+                    os.listdir(p)
+            except OSError as e:
+                box["err"] = str(e)
+            box["done"] = True
+        th = threading.Thread(target=look, daemon=True)
+        th.start()
+        th.join(4)
+        if not box.get("done"):
+            if not (arch["path"] == p and arch["why"] == "hang"):
+                log("error", where="archive", msg="not answering")
+            arch.update(ok=False, why="hang", path=p)
+            while th.is_alive() and not stop.is_set():
+                th.join(1)
+            continue
+        ok = bool(box.get("there")) and "err" not in box
+        arch.update(ok=ok, why="" if ok else (box.get("err") or "missing"), path=p)
+        stop.wait(5)
+
+
+_asked = {}
+
+
+def archive_dir():
+    """The archive folder when it is there and answering, else None. Never waits long."""
+    p = cfg.get("archive_path")
+    if not p:
+        return None
+    if not arch["watch"]:
+        return p if os.path.isdir(p) else None
+    t0 = _asked.setdefault(p, time.time())   # just started, or the folder was just changed: one short wait, once
+    while (arch["path"] != p or arch["ok"] is None) and time.time() - t0 < 1.5:
+        time.sleep(0.05)
+    return p if arch["path"] == p and arch["ok"] else None
+
+
 def archive_ready():
     """The archive folder, mounted and writable, or raise saying why not."""
     p = cfg.get("archive_path")
     if not p:
         raise RuntimeError("no archive is set")
+    if arch["watch"] and arch["path"] == p and arch["why"] == "hang":
+        raise RuntimeError(NOT_ANSWERING)
     if not os.path.isdir(p) and cfg.get("archive_url"):
         # the share's password is in the login keychain (saved once by hand in Finder)
         os.system("/usr/bin/osascript -e 'mount volume \"%s\"' >/dev/null 2>&1" % cfg["archive_url"].replace('"', ""))
@@ -1126,8 +1196,7 @@ def _meta(path):
 def catalog_dirs(sid):
     """Every folder that holds this session right now (the Mac's and the archive's)."""
     out = []
-    ap = cfg.get("archive_path")
-    for root in (ROOT, ap if ap and os.path.isdir(ap) else None):
+    for root in (ROOT, archive_dir()):
         if root and os.path.isfile(os.path.join(root, sid, "session.json")):
             out.append(os.path.join(root, sid))
     return out
@@ -1456,6 +1525,92 @@ def add_note(text):
     return True, row
 
 
+def sections_get(sid):
+    """The sections as someone changed them, or None while they are still the automatic ones."""
+    for d in reversed(catalog_dirs(sid)):
+        p = os.path.join(d, "sections.json")
+        if os.path.isfile(p):
+            try:
+                return _meta(p).get("sections") or None
+            except (ValueError, OSError):
+                pass
+    return None
+
+
+def _session_parts(sid, m, custom):
+    c, sl = catalog_get(sid), slides_get(sid)
+    secs = sum(x.get("seconds") or 0 for x in m.get("segments") or [])
+    return secs, build_parts(secs, sl, (c or {}).get("timeline"), split=m.get("split", True), label=m.get("label") or "",
+                             started=m.get("started"), custom=custom)
+
+
+SECTION_KINDS = ("song", "talk", "item")
+
+
+def sections_edit(sid, b):
+    """POST /api/sections {session, action, ...}: change a finished recording's sections.
+      split  {t, title?}       a new section starts at t (at least a second from either end)
+      join   {t}               the section that starts at t becomes part of the one before it
+      rename {t, title, kind?} the section that starts at t gets a new name (and kind)
+      reset                    back to the automatic sections
+    The changed list is kept in sections.json beside the recording; the audio is not touched."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", sid) or sid.startswith("."):
+        raise ValueError("no such recording")
+    with lock:
+        m = session_meta(sid)
+        dirs = catalog_dirs(sid)
+        if m is None or not dirs:
+            raise ValueError("that recording is not reachable right now")
+        if m.get("state") != "closed":
+            raise ValueError("that recording is still running")
+        act = b.get("action")
+        if act == "reset":
+            new = None
+        else:
+            total, parts = _session_parts(sid, m, sections_get(sid))
+            flat = []
+            for p in parts:
+                for x in p["sections"]:
+                    if not flat or x["t"] - flat[-1]["t"] > 0.02:
+                        flat.append({"t": x["t"], "title": x["title"], "kind": x["kind"]})
+            t = float(b.get("t"))
+            at = [i for i, x in enumerate(flat) if abs(x["t"] - t) <= 0.02]
+            title = " ".join(str(b.get("title") or "").split())[:80]
+            if act == "split":
+                i = max(k for k, x in enumerate(flat) if x["t"] <= t)
+                end = flat[i + 1]["t"] if i + 1 < len(flat) else total
+                if t - flat[i]["t"] < 1.0 or end - t < 1.0:
+                    raise ValueError("move the playhead at least a second into the section to split it there")
+                flat.insert(i + 1, {"t": round(t, 2), "title": title or flat[i]["title"], "kind": flat[i]["kind"]})
+            elif act == "join":
+                if not at or at[0] == 0:
+                    raise ValueError("there is no section before that one")
+                del flat[at[0]]
+            elif act == "rename":
+                if not at:
+                    raise ValueError("no section starts there")
+                if not title:
+                    raise ValueError("give the section a name")
+                flat[at[0]]["title"] = title
+                if b.get("kind") in SECTION_KINDS:
+                    flat[at[0]]["kind"] = b["kind"]
+            else:
+                raise ValueError("unknown action")
+            new = flat
+        for d in dirs:
+            p = os.path.join(d, "sections.json")
+            if new is None:
+                if os.path.isfile(p):
+                    os.remove(p)
+                continue
+            with open(p + ".tmp", "w") as f:
+                json.dump({"sections": new, "changed": round(time.time(), 2)}, f, indent=1)
+            os.replace(p + ".tmp", p)
+        _meta_cache.clear()
+        log("sections", session=sid, action=act, count=len(new or []))
+    return catalog_view(sid)
+
+
 def catalog_view(sid):
     """GET /api/catalog/<id>: the catalog (if any), the slide log, its jump points and the parts
     and sections the page draws. None when there is no such session."""
@@ -1467,8 +1622,10 @@ def catalog_view(sid):
     split = m.get("split", True)
     secs = sum(x.get("seconds") or 0 for x in m.get("segments") or [])
     out = dict(c or {}, slides=sl, jumps=jumps(sl) if split else [])
+    custom = sections_get(sid)
     out["parts"] = build_parts(secs, sl, (c or {}).get("timeline"), split=split, label=m.get("label") or "",
-                               started=m.get("started"))
+                               started=m.get("started"), custom=custom)
+    out["custom_sections"] = bool(custom)
     out["notes"] = notes_get(sid)
     out["pauses"] = m.get("pauses") or []
     out["channels"] = session_channels(m)
@@ -1520,8 +1677,7 @@ def catalog_put(sid, cat):
 
 def sessions_list():
     seen = {}
-    ap = cfg.get("archive_path")
-    for root, where in ((ap if ap and os.path.isdir(ap) else None, "archive"), (ROOT, "local")):
+    for root, where in ((archive_dir(), "archive"), (ROOT, "local")):
         if not root:
             continue
         for sid in os.listdir(root):
@@ -2211,7 +2367,9 @@ def state():
                segments=len(ses.meta["segments"]) if ses else 0, play=dict(pl),
                auto=dict(auto, windows=(cfg.get("auto") or {}).get("windows") or []),
                propresenter={"set": bool(cfg.get("propresenter")), "ok": ppn["ok"], "name": ppn["name"] if ppn["ok"] else None},
-               offload={k: v for k, v in off.items() if not k.startswith("_")})
+               offload={k: v for k, v in off.items() if not k.startswith("_")},
+               archive={"set": bool(cfg.get("archive_path")), "ok": arch["ok"] if arch["path"] == cfg.get("archive_path") else None,
+                        "answering": not (arch["path"] == cfg.get("archive_path") and arch["why"] == "hang")})
     pc = cache_get("plans.json") or {}
     out["setup"] = {"device": cfg.get("device") or None, "channels": cfg.get("channels") or None,
                     "mapped": len(current_names()), "archive": cfg.get("archive_path"),
@@ -2370,6 +2528,11 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/delete":
             ok, msg = delete_session(body.get("session"))
             return self._send(200 if ok else 409, {"ok": ok, "detail": msg})
+        if self.path == "/api/sections":
+            try:
+                return self._send(200, sections_edit(str(body.get("session") or ""), body))
+            except (ValueError, TypeError, OSError) as e:
+                return self._send(400, {"detail": str(e)})
         if self.path == "/api/keep":
             try:
                 keep_set(str(body.get("session") or ""), bool(body.get("kept")))
@@ -2496,6 +2659,7 @@ def main():
         raise OSError("%s. Port %s may be in use by another program: set \"port\" in %s to another number." % (e, cfg["port"], CONF))
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=archive_watch, daemon=True).start()
     threading.Thread(target=offload_thread, daemon=True).start()
     threading.Thread(target=pp_thread, daemon=True).start()
     threading.Thread(target=pco_thread, daemon=True).start()

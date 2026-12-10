@@ -84,3 +84,21 @@ def test_levels_api(tmp_path, monkeypatch):
             assert False, bad
         except ValueError:
             pass
+
+
+def test_each_channel_gets_its_own_line():
+    """A loud kick and a quiet keyboard on a noisy stage: each is 'playing' only where its own
+    source is, not where it merely hears the stage."""
+    rng = np.random.default_rng(1)
+    def chan(src, bleed, room=75):
+        # 60 s quiet room, 60 s band playing without this source (bleed), 60 s source playing
+        return np.clip(np.concatenate([rng.normal(room, 2, 600), rng.normal(bleed, 3, 600), rng.normal(src, 3, 600)]), 0, 119).astype(np.uint8)
+    kick, keys = chan(10, 38), chan(34, 50)
+    for v in (kick, keys):
+        st = L.signal_stats(v, -float(v.min()))
+        assert st["split"]
+        r = L.hot_regions(-v.astype(float), 0.0, st["thr_db"])
+        assert len(r) == 1 and 119 <= r[0][0] <= 121 and r[0][1] >= 179, (st, r)
+    assert L.signal_stats(kick)["thr_db"] > L.signal_stats(keys)["thr_db"] + 10
+    # nothing but an unpatched input: nothing to go on
+    assert L.signal_stats(np.full(500, 120, dtype=np.uint8)) is None
