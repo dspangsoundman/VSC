@@ -90,7 +90,7 @@ def session_files(sdir, meta):
         for fn in sorted(os.listdir(d)) if os.path.isdir(d) else []:
             if fn.endswith(".flac"):
                 out.append(os.path.join(s["dir"], fn))
-    extra = [f for f in ("catalog.json", "sections.json", "keep.json", "slides.jsonl", "notes.jsonl") if os.path.isfile(os.path.join(sdir, f))]
+    extra = [f for f in ("catalog.json", "sections.json", "loops.json", "keep.json", "slides.jsonl", "notes.jsonl") if os.path.isfile(os.path.join(sdir, f))]
     return out + extra + ["session.json"]
 
 

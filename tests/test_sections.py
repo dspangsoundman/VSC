@@ -91,3 +91,23 @@ def test_list_does_not_wait_on_an_archive_that_hangs(tmp_path, monkeypatch):
         R.arch.update(ok=None, why="", path=None, watch=False)
         R._asked.clear()
         R.cfg.update(archive_path="")
+
+
+def test_saved_loops(tmp_path, monkeypatch):
+    make(tmp_path)
+    monkeypatch.setattr(R, "ROOT", str(tmp_path))
+    R.cfg.update(archive_path="")
+    R._meta_cache.clear()
+    assert R.catalog_view("t")["loops"] == []
+    r2 = R.loops_edit("t", {"action": "add", "a": 30, "b": 34.567, "ch": "3"})
+    r1 = R.loops_edit("t", {"action": "add", "a": 10, "b": 12})
+    assert [(x["a"], x["b"], x.get("ch")) for x in r1["loops"]] == [(10.0, 12.0, None), (30.0, 34.57, 3)]
+    assert r1["id"] != r2["id"]
+    m = R.loops_edit("t", {"action": "move", "id": r2["id"], "a": 29, "b": 99})          # ends stay inside the recording
+    assert [x for x in m["loops"] if x["id"] == r2["id"]][0]["b"] == 60.0
+    assert len(R.catalog_view("t")["loops"]) == 2
+    for bad in ({"action": "add", "a": 5, "b": 5.2}, {"action": "move", "id": "nope", "a": 1, "b": 3},
+                {"action": "remove", "id": "nope"}, {"action": "what"}):
+        with pytest.raises(ValueError):
+            R.loops_edit("t", bad)
+    assert [x["id"] for x in R.loops_edit("t", {"action": "remove", "id": r1["id"]})["loops"]] == [r2["id"]]

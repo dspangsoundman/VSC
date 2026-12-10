@@ -1611,6 +1611,70 @@ def sections_edit(sid, b):
     return catalog_view(sid)
 
 
+def loops_get(sid):
+    """Loops someone saved on this recording: [{id, a, b, ch}], seconds from its start."""
+    for d in reversed(catalog_dirs(sid)):
+        p = os.path.join(d, "loops.json")
+        if os.path.isfile(p):
+            try:
+                return list(_meta(p).get("loops") or [])
+            except (ValueError, OSError):
+                pass
+    return []
+
+
+def loops_edit(sid, b):
+    """POST /api/loops {session, action, ...}: the saved loops of a finished recording.
+      add    {a, b, ch?}   keep the stretch a..b (ch: the channel it was made on)
+      move   {id, a, b}    change its ends
+      remove {id}
+    Kept in loops.json beside the recording (every copy). -> {loops, id}"""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", sid) or sid.startswith("."):
+        raise ValueError("no such recording")
+    with lock:
+        m = session_meta(sid)
+        dirs = catalog_dirs(sid)
+        if m is None or not dirs:
+            raise ValueError("that recording is not reachable right now")
+        total = sum(x.get("seconds") or 0 for x in m.get("segments") or [])
+        loops, act, lid = loops_get(sid), b.get("action"), str(b.get("id") or "")
+        if act in ("add", "move"):
+            a, e = max(0.0, float(b.get("a"))), min(total, float(b.get("b")))
+            if e - a < 0.5:
+                raise ValueError("that loop would be shorter than half a second")
+            if act == "add":
+                if len(loops) >= 500:
+                    raise ValueError("this recording already has 500 saved loops")
+                lid = "%x" % int(time.time() * 1000)
+                while any(x["id"] == lid for x in loops):
+                    lid += "a"
+                row = {"id": lid, "a": round(a, 2), "b": round(e, 2)}
+                try:
+                    row["ch"] = int(b["ch"])
+                except (KeyError, TypeError, ValueError):
+                    pass
+                loops.append(row)
+            else:
+                hit = [x for x in loops if x["id"] == lid]
+                if not hit:
+                    raise ValueError("that saved loop is gone")
+                hit[0].update(a=round(a, 2), b=round(e, 2))
+        elif act == "remove":
+            if not any(x["id"] == lid for x in loops):
+                raise ValueError("that saved loop is gone")
+            loops = [x for x in loops if x["id"] != lid]
+        else:
+            raise ValueError("unknown action")
+        loops.sort(key=lambda x: x["a"])
+        for d in dirs:
+            p = os.path.join(d, "loops.json")
+            with open(p + ".tmp", "w") as f:
+                json.dump({"loops": loops}, f, indent=1)
+            os.replace(p + ".tmp", p)
+        _meta_cache.clear()
+    return {"loops": loops, "id": lid}
+
+
 def catalog_view(sid):
     """GET /api/catalog/<id>: the catalog (if any), the slide log, its jump points and the parts
     and sections the page draws. None when there is no such session."""
@@ -1626,6 +1690,7 @@ def catalog_view(sid):
     out["parts"] = build_parts(secs, sl, (c or {}).get("timeline"), split=split, label=m.get("label") or "",
                                started=m.get("started"), custom=custom)
     out["custom_sections"] = bool(custom)
+    out["loops"] = loops_get(sid)
     out["notes"] = notes_get(sid)
     out["pauses"] = m.get("pauses") or []
     out["channels"] = session_channels(m)
@@ -2552,6 +2617,11 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/delete":
             ok, msg = delete_session(body.get("session"))
             return self._send(200 if ok else 409, {"ok": ok, "detail": msg})
+        if self.path == "/api/loops":
+            try:
+                return self._send(200, loops_edit(str(body.get("session") or ""), body))
+            except (ValueError, TypeError, OSError) as e:
+                return self._send(400, {"detail": str(e)})
         if self.path == "/api/sections":
             try:
                 return self._send(200, sections_edit(str(body.get("session") or ""), body))
