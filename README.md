@@ -13,7 +13,7 @@ What it does:
 
 Free for churches and other non-commercial use. Nobody may sell it or make money from it (see [License](#license)).
 
-**Status: early (0.4.0).** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The Mac app has been tested at that church: recording, playback, offload to a NAS and Planning Center. It has not yet run anywhere else, so expect rough edges and please report them.
+**Status: early (0.5.0).** The recording, offload and playback engine comes from a recorder that has run at one church since November 2026. The Mac app has been tested at that church: recording, playback, offload to a NAS and Planning Center. It has not yet run anywhere else, so expect rough edges and please report them.
 
 ![The sessions list, a service split into its songs, and playback](docs/sessions.png)
 
