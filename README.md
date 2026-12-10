@@ -7,9 +7,12 @@ What it does:
 - **Records** by hand, on a weekly schedule, or from a [calendar](#calendar) that fills itself from Planning Center.
 - **Names and marks** every recording: channel names from your channel map, songs and slides from ProPresenter, the plan and team from Planning Center, and notes you type while it records.
 - **Plays back** into the console: pick a session, pick a song, loop a section.
+- **Finds the part you want to work on:** a [heatmap](#loops-and-the-heatmap) shows where one channel is really playing, a waveform window lets you loop from one hit to another, and loops you make there are saved with the recording.
+- **Lets you fix the sections** afterwards: rename, split or join them.
 - **Shows live meters** for every input, for line checks and patch checks, without recording.
 - **Keeps recordings** on the Mac, an external drive or a NAS, and clears old ones when the space you allow is full.
 - **Takes remote control** from Bitfocus Companion, with a ready-made button page.
+- **Updates itself** from this page's releases when you press Update.
 
 Free for churches and other non-commercial use. Nobody may sell it or make money from it (see [License](#license)).
 
@@ -18,6 +21,10 @@ Free for churches and other non-commercial use. Nobody may sell it or make money
 ![The sessions list, a service split into its songs, and playback](docs/sessions.png)
 
 *Pick a session, pick a song, press play: the recording goes back into your console. (Demo data.)*
+
+![One channel's waveform with a saved loop](docs/waveform.png)
+
+*Waveform of one channel: zoom in, drag a loop from hit to hit, and it is saved in green. Yellow marks where the channel is playing. (Demo data.)*
 
 ![Recording a service](docs/recording.png)
 
@@ -76,7 +83,7 @@ VSC looks for a newer version once a day (it asks GitHub; switch that off in Set
 2. **Channel map.** For each recorded channel, the console channel that feeds it and its name ("VSC 1 = channel 24, Kick In"). Save maps as presets. On a dLive the map can be read from the console ([experimental](#reading-the-map-from-a-dlive-experimental)).
 3. **ProPresenter.** Enter the ProPresenter computer's address and port, with Network API turned on in ProPresenter's settings. Press Test.
 4. **Planning Center (optional).** Paste a Personal Access Token (Application ID and secret) from your Planning Center account, new or one you already have, and pick your service type. Each recording is then linked to that day's plan: the song list and who was on the team. VSC only reads from Planning Center.
-5. **Where recordings are kept.** Press **Choose folder…** and pick a folder in Finder: on the Mac itself, on an external drive, or on a NAS share. Each finished recording is copied there and checked file by file before it is removed from where it was recorded. Leave it empty and recordings simply stay on the Mac.
+5. **Where recordings are kept.** Press **Choose folder…** and pick a folder in Finder: on the Mac itself, on an external drive, or on a NAS share. Each finished recording is copied there and checked file by file before it is removed from where it was recorded. Leave it empty and recordings simply stay on the Mac. If that drive or share stops answering, the page says so above the list and still shows the recordings that are on the Mac; when macOS asks whether VSC may use the drive or network volume, choose Allow.
 6. **Schedule.** Record automatically at the same times every week. For single dates, and for times taken from Planning Center, use the [Calendar](#calendar).
 7. **Remote control and deleting (optional).** Turn on [remote control](#remote-control-bitfocus-companion) for Companion, and choose whether recordings may be [deleted](#deleting-a-recording) from the page.
 
@@ -93,12 +100,11 @@ To work on one instrument you usually want a short stretch where it is playing, 
 - **Loop a section:** the loop button under the title loops the section you are in. Right-click a section for **Loop this section** or **Loop from the playhead to here**.
 - **Loop any stretch:** under the timeline of the section you are in is a thin bar. Drag across it and that stretch loops. Drag either end of the loop to adjust it while it plays. Click the bar to stop looping.
 - **Heatmap:** press **Heatmap** and pick a channel. The timeline is coloured by how strong that channel was: nothing at its own background level, blue to red up to its own loud. The bar under it marks the stretches where the channel is **playing**. Click one and it loops. So for the snare: pick Snare, click a marked stretch, press play.
-
 - **Waveform:** with a heatmap channel picked, right-click a section and choose **Show waveform**. That channel's waveform opens across the whole window. Click to move the playhead, scroll to zoom in until each hit stands on its own, and drag across it to loop exactly that stretch; drag either end to adjust. The strip on top shows the whole section and moves the view. A loop made here is **saved with the recording**: it stays in the loop bar in green, on top of the yellow stretches, whenever that channel's heatmap is on, for next time and for anyone else who opens the recording. Click a green one to loop it again, drag its ends to change it, right-click it to remove it. Space plays and pauses, Esc closes.
 
 A microphone that is not being played still hears the stage, so "playing" is judged per channel, not by one fixed level. VSC looks at how often each level occurs on that channel: the source itself, the bleed from the stage under it and the hiss of a quiet room each form a heap, and the line is put in the dip between the source and what lies under it. A quiet keyboard and a loud kick each get their own line; the hint under the bar says where it is. It gets more sure as you look at more of the recording on that channel.
 
-The first time you pick a channel VSC reads its audio to work out the levels (about a second for every 15 minutes of recording) and keeps the result, so it is instant after that. The waveform does the same at finer detail. It does not read anything new while a recording is running.
+The first time you pick a channel VSC reads its audio to work out the levels (a few seconds for a song when the recording is on a NAS) and keeps the result, so it is instant after that. The waveform does the same at finer detail. It does not read anything new while a recording is running.
 
 ## Fixing the sections afterwards
 
