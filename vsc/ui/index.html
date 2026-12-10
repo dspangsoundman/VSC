@@ -416,7 +416,10 @@ function saveLoop(ch){var L=S.loop.slice(),id=S.sel;S.wid=null;
 function moveSaved(){if(!S.wid||!S.loop) return;loopApi({action:'move',id:S.wid,a:S.loop[0],b:S.loop[1]}).then(render).catch(fail);}
 function loopSaved(id){var l=savedLoops().filter(function(x){return x.id===id;})[0];if(!l) return;
   S.loop=[l.a,l.b];S.wloop=[l.a,l.b];S.wid=id;S.songs=false;go(l.a);applyRegions();}
-function removeSaved(id){loopApi({action:'remove',id:id}).then(function(){if(S.wid===id){S.wid=null;S.wloop=null;}toast('Saved loop removed.','ok');render();}).catch(fail);}
+function removeSaved(id){var l=(S.cat[S.sel]&&S.cat[S.sel].loops||[]).filter(function(x){return x.id===id;})[0];
+  loopApi({action:'remove',id:id}).then(function(){
+    if(S.wid===id||l&&S.loop&&Math.abs(S.loop[0]-l.a)<0.011&&Math.abs(S.loop[1]-l.b)<0.011){S.wid=null;S.wloop=null;S.loop=null;applyRegions();}   /* it was the one looping: the loop goes with it */
+    toast('Saved loop removed.','ok');render();}).catch(fail);}
 /* ---- the waveform window: one channel of the current section, full width. Scrub, zoom, and
    drag a loop; a loop made here is green in the loop bar. ---- */
 function isW(){return !!S.loop&&!!S.wloop&&S.loop[0]===S.wloop[0]&&S.loop[1]===S.wloop[1];}
@@ -807,7 +810,7 @@ document.addEventListener('click',function(e){
       if(wa==='close') return closeWave();
       if(wa==='play') return doPlay();
       if(wa==='clear'){S.loop=null;S.wloop=null;S.wid=null;applyRegions();return render();}
-      if(wa==='rm'){var rid=S.wid;S.loop=null;applyRegions();return removeSaved(rid);}
+      if(wa==='rm') return removeSaved(S.wid);
       if(wa==='fit'){wvView(S.wv.t,S.wv.d);return render();}
       return wvZoom(wa==='in'?0.5:2);}
     if(T.hasAttribute&&T.hasAttribute('data-wvscrim')) closeWave();
