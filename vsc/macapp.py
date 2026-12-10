@@ -38,8 +38,9 @@ class VSCApp(rumps.App):
     def __init__(self):
         super().__init__("VSC", quit_button=None)
         self.status = rumps.MenuItem("Starting…")
+        self.updates = rumps.MenuItem("Check for updates…", callback=self.open_updates)
         self.menu = [rumps.MenuItem("Open VSC", callback=self.open_page), None, self.status, None,
-                     rumps.MenuItem("Version %s" % S.__version__), rumps.MenuItem("Quit VSC", callback=self.quit_app)]
+                     rumps.MenuItem("Version %s" % S.__version__), self.updates, rumps.MenuItem("Quit VSC", callback=self.quit_app)]
         self.told = False
         self.thread = None
         rumps.events.before_quit.register(shut_down)
@@ -50,7 +51,18 @@ class VSCApp(rumps.App):
     def open_page(self, _=None):
         webbrowser.open(url())
 
+    def open_updates(self, _=None):
+        webbrowser.open(url() + "settings#updates")
+
     def tick(self, _):
+        if S.upd.get("quit"):                     # the new version is in place: make way for it
+            S.upd["quit"] = False
+            rumps.quit_application()
+            return
+        new = S.upd["latest"]["version"] if S.upd.get("latest") and S.upd["latest"].get("newer") else None
+        want = "Update to %s…" % new if new else "Check for updates…"
+        if self.updates.title != want:
+            self.updates.title = want
         if self.thread is None and not self.told:
             if not self.start():
                 return

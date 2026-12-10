@@ -40,7 +40,7 @@ import numpy as np
 import soundfile as sf
 
 from vsc import __version__, keychain, offload, pco
-from vsc import dlive, levels
+from vsc import dlive, levels, update
 from vsc.player import Converter, Reader, Regions
 from vsc.session import Session, db
 
@@ -57,6 +57,7 @@ DEFAULTS = {
     "silent_db": -60.0,        # a channel that never passes this in a segment is "no input"
     "min_free_gb": 8.0,        # stop recording before the disk is full
     "control": {"enabled": False, "port": 8772},   # plain-text TCP commands, for Bitfocus Companion and the like
+    "update_check": True,      # look for a newer VSC on GitHub once a day
     "allow_delete": True,      # the page may delete a recording (after asking); off = nobody can from the page
     "port": 8770,
     "bind": "0.0.0.0",
@@ -2116,10 +2117,96 @@ def stop_recording(by_hand=False):
     return True, st["session"]
 
 
+upd = {"state": "idle", "checked": None, "latest": None, "error": None, "progress": 0.0, "quit": False}
+
+
+def update_view():
+    """GET /api/update: this version, the newest release, and whether it can be installed here."""
+    ok, why = update.can_install()
+    l = upd["latest"]
+    if ok and l and not l.get("asset"):
+        ok, why = False, "That release has no Mac download yet."
+    return {"version": __version__, "auto": bool(cfg.get("update_check", True)), "state": upd["state"],
+            "checked": upd["checked"], "latest": l, "available": bool(l and l["newer"]), "can_install": ok,
+            "why_not": why, "error": upd["error"], "progress": upd["progress"], "page": update.PAGE}
+
+
+def update_check():
+    if upd["state"] != "idle":
+        return
+    upd.update(state="checking", error=None)
+    try:
+        upd["latest"] = update.check(__version__)
+        upd["checked"] = round(time.time())
+    except Exception as e:
+        upd["error"] = "Could not ask GitHub for the newest version: %s" % e
+    finally:
+        upd["state"] = "idle"
+
+
+def _update_busy():
+    if st["state"] != "idle":
+        return "VSC is recording. Update when the recording is finished."
+    if pl["state"] != "stopped":
+        return "Stop playback first."
+    return None
+
+
+def update_install():
+    """Download the newest release, swap the app and open it again. (started, message)"""
+    with lock:
+        l = upd["latest"]
+        if upd["state"] != "idle":
+            return False, "an update is already under way"
+        if not l or not l["newer"]:
+            return False, "there is no newer version"
+        ok, why = update.can_install()
+        if not ok or not l.get("asset"):
+            return False, why or "that release has no Mac download yet"
+        busy = _update_busy()
+        if busy:
+            return False, busy
+        upd.update(state="downloading", error=None, progress=0.0)
+
+    def work():
+        d = os.path.join(HOME, "update")
+        try:
+            os.makedirs(d, exist_ok=True)
+            z = os.path.join(d, l["asset"]["name"])
+            update.download(l["asset"], z, lambda n, total: upd.update(progress=round(n / total, 3) if total else 0.0))
+            upd["state"] = "installing"
+            new = update.unpack(z, os.path.join(d, "new"), l["version"])
+            bundle = update.app_bundle()
+            with lock:
+                busy = _update_busy()            # a scheduled recording may have started meanwhile
+                if busy:
+                    raise RuntimeError(busy)
+                update.swap(new, bundle, os.path.join(d, "VSC-previous.app"))
+            os.remove(z)
+            log("updated", frm=__version__, to=l["version"])
+            update.reopen_later(bundle, os.getpid(), {k: os.environ[k] for k in ("VSC_HOME", "VSC_NO_OPEN") if os.environ.get(k)})
+            upd.update(state="restarting", quit=True)
+        except Exception as e:
+            log("error", where="update", msg=str(e))
+            upd.update(state="idle", error="The update was not installed: %s" % e)
+
+    threading.Thread(target=work, daemon=True).start()
+    return True, "downloading"
+
+
+def update_thread():
+    """Once shortly after starting and then once a day, when that is switched on."""
+    stop.wait(20)
+    while not stop.is_set():
+        if cfg.get("update_check", True):
+            update_check()
+        stop.wait(86400)
+
+
 def state():
     ses = rec["session"]
     out = dict(st)
-    out.update(version=__version__, t=round(time.time(), 2), seconds=round(ses.seconds(), 1) if ses else 0.0,
+    out.update(version=__version__, update=upd["latest"]["version"] if upd["latest"] and upd["latest"]["newer"] else None, t=round(time.time(), 2), seconds=round(ses.seconds(), 1) if ses else 0.0,
                free_gb=round(free_gb(), 1) if os.path.isdir(ROOT) else None,
                segments=len(ses.meta["segments"]) if ses else 0, play=dict(pl),
                auto=dict(auto, windows=(cfg.get("auto") or {}).get("windows") or []),
@@ -2232,6 +2319,8 @@ class H(BaseHTTPRequestHandler):
                                                    q["b"][0], q.get("n", ["400"])[0]))
             except (KeyError, ValueError, IndexError, FileNotFoundError, OSError) as e:
                 return self._send(400, {"detail": "no levels: %s" % e})
+        if p == "/api/update":
+            return self._send(200, update_view())
         if p == "/api/plans":
             c = cache_get("plans.json") or {"plans": [], "received": None}
             return self._send(200, dict(c, age_s=round(time.time() - c["received"]) if c.get("received") else None))
@@ -2264,6 +2353,20 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/note":
             ok, msg = add_note(body.get("text"))
             return self._send(200 if ok else 409, {"ok": ok, "note": msg} if ok else {"ok": ok, "detail": msg})
+        if self.path == "/api/update":
+            a = body.get("action")
+            if a == "check":
+                update_check()
+            elif a == "auto":
+                save_cfg({"update_check": bool(body.get("on"))})
+                cfg["update_check"] = bool(body.get("on"))
+            elif a == "install":
+                ok, msg = update_install()
+                if not ok:
+                    return self._send(409, {"detail": msg})
+            else:
+                return self._send(400, {"detail": "unknown action"})
+            return self._send(200, update_view())
         if self.path == "/api/delete":
             ok, msg = delete_session(body.get("session"))
             return self._send(200 if ok else 409, {"ok": ok, "detail": msg})
@@ -2396,6 +2499,7 @@ def main():
     threading.Thread(target=offload_thread, daemon=True).start()
     threading.Thread(target=pp_thread, daemon=True).start()
     threading.Thread(target=pco_thread, daemon=True).start()
+    threading.Thread(target=update_thread, daemon=True).start()
     control_apply()
     n = 0
     while not stop.is_set():

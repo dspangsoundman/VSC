@@ -36,6 +36,7 @@ td.con{width:9rem}td .inp{height:36px}
 <header><h1>VSC setup</h1><span class="grow"></span><button class="btn" data-go="/meters">Meters</button><button class="btn" data-go="/">Back to the recorder</button></header>
 <p class="hint">Each part saves on its own. Only the audio device is needed to record; the rest is optional.</p>
 <div id="cards"></div>
+<div id="updates" style="margin-top:var(--gap,1rem)"></div>
 </main>
 <div id="toast" class="glass float"></div>
 <script>
@@ -224,6 +225,38 @@ document.addEventListener('click',function(ev){var T=ev.target,b;
   if((b=T.closest('[data-wdel]'))){var ws2=readWins();ws2.splice(+b.getAttribute('data-wdel'),1);S.cfg.auto=Object.assign({},S.cfg.auto,{windows:ws2});return draw();}
 });
 document.addEventListener('change',function(ev){if(ev.target.id==='chs'){S.cfg.channel_map=readMap();S.cfg.channels=+ev.target.value||0;var cur=document.activeElement&&document.activeElement.id;draw();}});
+/* ---- updates: its own card, so it can refresh while the rest of the page is being typed in ---- */
+var U=null,UB=false;
+function ago(t){var s=Math.max(0,Date.now()/1000-t);return s<90?'just now':s<5400?Math.round(s/60)+' min ago':s<129600?Math.round(s/3600)+' h ago':Math.round(s/86400)+' days ago';}
+function drawUpd(){var u=U,h;if(!u){$('updates').innerHTML='';return;}
+  var l=u.latest,busy=u.state!=='idle';
+  h='<section class="glass card" id="upd"><div class="row c"><span class="tile" data-hue="green"><svg class="i" viewBox="0 0 20 20"><path d="M10 3v9M6 8l4 4 4-4M4 16h12"/></svg></span><h2 class="grow">Updates</h2>'
+    +(u.available?'<span class="st"><span class="dot"></span>'+esc(l.version)+' is available</span>':l?'<span class="st ok"><span class="dot"></span>Up to date</span>':'')+'</div>'
+    +'<p class="hint">This is VSC <b>'+esc(u.version)+'</b>.'+(l?(u.available?' Version <b>'+esc(l.version)+'</b> is out.':' That is the newest version.'):'')+(u.checked?' Checked '+ago(u.checked)+'.':'')
+    +' Updating replaces only the app: your recordings, settings and Planning Center sign-in are kept.</p>';
+  if(u.available&&l.notes) h+='<div class="note"><div style="white-space:pre-wrap;max-height:14rem;overflow:auto;scrollbar-width:thin">'+esc(l.notes)+'</div></div>';
+  if(u.state==='downloading') h+='<div class="note wait"><div>Downloading… '+Math.round((u.progress||0)*100)+'%</div></div>';
+  else if(u.state==='installing') h+='<div class="note wait"><div>Installing…</div></div>';
+  else if(u.state==='restarting') h+='<div class="note wait"><div>Installed. VSC is opening again; this page comes back by itself.</div></div>';
+  if(u.error) h+='<div class="note err"><div>'+esc(u.error)+'</div></div>';
+  if(u.available&&!u.can_install) h+='<div class="note"><div>'+esc(u.why_not)+' <a href="'+esc(l.page)+'" target="_blank" rel="noopener">Open the download page</a></div></div>';
+  h+='<div class="row">'+(u.available&&u.can_install?'<button class="btn btn-primary" data-upd="install"'+(busy?' disabled':'')+'>Update to '+esc(l.version)+' and reopen</button>':'')
+    +'<button class="btn" data-upd="check"'+(busy||UB?' disabled':'')+'>'+(UB||u.state==='checking'?'Checking…':'Check now')+'</button></div>'
+    +'<button class="swr" id="updauto" data-upd="auto" role="switch" aria-checked="'+(!!u.auto)+'"><span class="sw"></span><span class="t"><b>Check for updates automatically</b><small>On: once a day VSC asks GitHub whether there is a newer version. Nothing is installed until you press the button.</small></span></button>'
+    +'<p class="hint">After an update macOS may ask again to let VSC use the microphone or a network folder. Allow it: the new version counts as a new program until VSC is signed by Apple.</p>'
+    +'<span class="msg" id="m-upd"></span></section>';
+  $('updates').innerHTML=h;
+}
+function loadUpd(){return api('GET','/api/update').then(function(u){var was=U&&U.state;U=u;drawUpd();
+    if(u.state!=='idle') setTimeout(loadUpd,700);
+  }).catch(function(){if(U&&(U.state==='restarting'||U.state==='installing')){setTimeout(function(){api('GET','/api/update').then(function(){location.reload();}).catch(function(){loadUpd();});},1500);}});}
+document.addEventListener('click',function(ev){var b=ev.target.closest('[data-upd]');if(!b||b.disabled) return;var a=b.getAttribute('data-upd'),body={action:a};
+  if(a==='auto') body.on=b.getAttribute('aria-checked')!=='true';
+  if(a==='check'){UB=true;drawUpd();}
+  api('POST','/api/update',body).then(function(u){UB=false;U=u;drawUpd();if(a==='check'&&!u.error) toast(u.available?'Version '+u.latest.version+' is available':'VSC is up to date');if(u.state!=='idle') setTimeout(loadUpd,700);})
+    .catch(function(e){UB=false;drawUpd();msg('m-upd',false,e.message);});
+});
+loadUpd().then(function(){if(location.hash==='#updates'){var e=$('upd');if(e) e.scrollIntoView();}});
 load().catch(function(e){$('cards').innerHTML='<div class="note err">'+esc(e.message)+'</div>';});
 </script>
 </body>

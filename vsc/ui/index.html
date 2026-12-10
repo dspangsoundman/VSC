@@ -495,7 +495,7 @@ function drawBrowse(){
   var head=ts.length?'<div class="lbl">'+f.length+' session'+(f.length===1?'':'s')+' with '+ts.map(function(t){return '<span class="chip g">'+esc(t)+'</span>';}).join(' ')+'</div>':'<div class="lbl">Sessions</div>';
   put('hits',head+'<div class="list scroll">'+(f.map(sesRow).join('')||'<div class="sub">'+(S.loaded?(S.sessions.length?'No session matches.':'No recordings yet. Press Record to make one.'):'Loading…')+'</div>')+'</div>');
   var o=st.offload||{},warn=st.error||o.state==='failing'||o.over_cap;
-  var sb=$('setbtn');if(sb) sb.classList.toggle('dot',!!warn);
+  var sb=$('setbtn');if(sb) sb.classList.toggle('dot',!!warn);var su=document.querySelector('[data-setup]');if(su){su.classList.toggle('dot',!!st.update);su.title=st.update?'VSC '+st.update+' is available: see Updates in Setup':'';}
   var x=row(S.sel);
   if(!x){put('mid','<div class="sub">'+(S.loaded?'Pick a session on the left.':'')+'</div>');put('prev','');return;}
   if(S.cat[S.sel]===null){put('mid','<div class="sub">Loading sections…</div>');put('prev','');return;}

@@ -61,6 +61,15 @@ The app is written to `dist/VSC.app`. Drag it to Applications.
 
 If you downloaded the app instead of building it, macOS blocks it the first time ("Apple could not verify…"), because it is not yet signed with an Apple developer account. Press Done, open System Settings › Privacy & Security, scroll to the line about VSC, press **Open Anyway** and enter the Mac's password. That is needed once. To start it at login, add it in System Settings › General › Login Items.
 
+## Updating
+
+VSC looks for a newer version once a day (it asks GitHub; switch that off in Setup › Updates if you prefer). When there is one, the menu bar item says **Update to …** and Setup › Updates shows what is new. Press **Update and reopen**: VSC downloads the new version, checks the download against the checksum GitHub publishes for it, replaces itself and opens again. It will not update while recording or playing.
+
+- Only the app is replaced. Recordings, settings and the Planning Center sign-in live outside it and are kept.
+- The version you had is kept in `~/VSC/update/VSC-previous.app` until the next update, in case you need to go back.
+- After an update macOS may ask again to let VSC use the microphone or a network folder. Allow it: until VSC is signed by Apple, each version counts as a new program.
+- On an Intel Mac, or a copy you built yourself and run from source, VSC tells you a new version is out and links to the download page.
+
 ## How setup works
 
 1. **Audio engine.** Pick the audio device and how many channels to record. VSC reads the sample rate from the device and never changes it, so it can't disturb a system already running on it.
