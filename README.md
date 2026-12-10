@@ -94,9 +94,11 @@ To work on one instrument you usually want a short stretch where it is playing, 
 - **Loop any stretch:** under the timeline of the section you are in is a thin bar. Drag across it and that stretch loops. Drag either end of the loop to adjust it while it plays. Click the bar to stop looping.
 - **Heatmap:** press **Heatmap** and pick a channel. The timeline is coloured by how strong that channel was: nothing at its own background level, blue to red up to its own loud. The bar under it marks the stretches where the channel is **playing**. Click one and it loops. So for the snare: pick Snare, click a marked stretch, press play.
 
+- **Waveform:** with a heatmap channel picked, right-click a section and choose **Show waveform**. That channel's waveform opens across the whole window. Click to move the playhead, scroll to zoom in until each hit stands on its own, and drag across it to loop exactly that stretch; drag either end to adjust. The strip on top shows the whole section and moves the view. A loop made here is green in the loop bar. Space plays and pauses, Esc closes.
+
 A microphone that is not being played still hears the stage, so "playing" is judged per channel, not by one fixed level. VSC looks at how often each level occurs on that channel: the source itself, the bleed from the stage under it and the hiss of a quiet room each form a heap, and the line is put in the dip between the source and what lies under it. A quiet keyboard and a loud kick each get their own line; the hint under the bar says where it is. It gets more sure as you look at more of the recording on that channel.
 
-The first time you pick a channel VSC reads its audio to work out the levels (about a second for every 15 minutes of recording) and keeps the result, so it is instant after that. It does not read anything new while a recording is running.
+The first time you pick a channel VSC reads its audio to work out the levels (about a second for every 15 minutes of recording) and keeps the result, so it is instant after that. The waveform does the same at finer detail. It does not read anything new while a recording is running.
 
 ## Fixing the sections afterwards
 

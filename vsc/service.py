@@ -1662,6 +1662,23 @@ def levels_view(sid, ch, a, b, n=400):
     return out
 
 
+def wave_view(sid, ch, a, b, n=1500):
+    """GET /api/wave/<id>?ch=&a=&b=&n=: one channel's waveform over a stretch. Like the levels,
+    nothing new is read while a recording is running."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", sid) or sid.startswith("."):
+        raise ValueError("no such recording")
+    try:
+        sdir, _ = session_dir(sid)
+    except RuntimeError as e:
+        raise ValueError(str(e))
+    meta = _meta(os.path.join(sdir, "session.json"))
+    out = levels.channel_wave(sdir, meta, int(ch), os.path.join(ROOT, "levels", sid), float(a), float(b),
+                              max(10, min(int(n), 6000)), compute=st["state"] == "idle")
+    if out["pending"] and st["state"] != "idle":
+        out["detail"] = "The waveform is worked out when no recording is running."
+    return out
+
+
 def catalog_put(sid, cat):
     """Who played and what happened when. Kept beside the session wherever the session is."""
     dirs = catalog_dirs(sid)
@@ -2477,6 +2494,13 @@ class H(BaseHTTPRequestHandler):
                                                    q["b"][0], q.get("n", ["400"])[0]))
             except (KeyError, ValueError, IndexError, FileNotFoundError, OSError) as e:
                 return self._send(400, {"detail": "no levels: %s" % e})
+        if p.startswith("/api/wave/"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                return self._send(200, wave_view(p.rsplit("/", 1)[1], q["ch"][0], q.get("a", ["0"])[0],
+                                                 q["b"][0], q.get("n", ["1500"])[0]))
+            except (KeyError, ValueError, IndexError, FileNotFoundError, OSError) as e:
+                return self._send(400, {"detail": "no waveform: %s" % e})
         if p == "/api/update":
             return self._send(200, update_view())
         if p == "/api/plans":

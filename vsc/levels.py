@@ -214,3 +214,106 @@ def channel_levels(sdir, meta, ch, cache_dir, a, b, n=400, budget_s=6.0, compute
            "regions": hot_regions(known, a, stats["thr_db"]) if stats else [], "pending": pending}
     out.update(stats or {})
     return out
+
+
+# ---- the waveform: lowest and highest sample of every hundredth of a second ----------------
+WAVE_S = 0.01
+FULL = 32767
+
+
+def read_wave(path, rate):
+    """(lowest, highest) sample per WAVE_S of a mono file, as int16 (full scale = FULL): shape (n, 2)."""
+    step = max(1, int(rate * WAVE_S))
+    lo, hi = [], []
+    with sf.SoundFile(path) as f:
+        while True:
+            d = f.read(step * 1000, dtype="float32")
+            if not len(d):
+                break
+            pad = (-len(d)) % step
+            if pad:
+                d = np.concatenate([d, np.zeros(pad, dtype=np.float32)])
+            d = d.reshape(-1, step)
+            lo.append(d.min(axis=1))
+            hi.append(d.max(axis=1))
+    if not lo:
+        return np.zeros((0, 2), dtype=np.int16)
+    w = np.stack([np.concatenate(lo), np.concatenate(hi)], axis=1)
+    return np.clip(np.round(w * FULL), -FULL, FULL).astype(np.int16)
+
+
+def segment_wave(sdir, seg, ch, cache_dir, compute=True):
+    """The stored waveform of one channel in one segment ((n, 2) int16); None when it is not
+    worked out yet and compute is off. Reading it also leaves the heatmap's levels behind."""
+    step = max(1, int(seg["rate"] * WAVE_S))
+    n = int(np.ceil(seg["frames"] / step))
+    if ch in (seg.get("silent") or []) or ch > seg["channels"]:
+        return np.zeros((n, 2), dtype=np.int16)
+    cp = os.path.join(cache_dir, "%s-ch%02d.w16" % (seg["dir"], ch))
+    try:
+        a = np.fromfile(cp, dtype=np.int16)
+        if len(a) == n * 2:
+            return a.reshape(n, 2)
+    except (FileNotFoundError, OSError):
+        pass
+    if not compute:
+        return None
+    p = os.path.join(sdir, seg["dir"], "ch%02d.flac" % ch)
+    if not os.path.isfile(p):
+        return np.zeros((n, 2), dtype=np.int16)
+    a = read_wave(p, seg["rate"])
+    a = a[:n] if len(a) >= n else np.concatenate([a, np.zeros((n - len(a), 2), dtype=np.int16)])
+    os.makedirs(cache_dir, exist_ok=True)
+    tmp = cp + ".tmp%d" % os.getpid()
+    a.tofile(tmp)
+    os.replace(tmp, cp)
+    lstep, lp = max(1, int(seg["rate"] * BIN_S)), os.path.join(cache_dir, "%s-ch%02d.u8" % (seg["dir"], ch))
+    if lstep == 10 * step and not os.path.exists(lp):          # ten of ours make one of the heatmap's
+        m = _bins(seg["frames"], seg["rate"])
+        pk = np.abs(a.astype(np.int32)).max(axis=1)
+        pk = np.concatenate([pk, np.zeros((-len(pk)) % 10, dtype=pk.dtype)]).reshape(-1, 10).max(axis=1)[:m] / float(FULL)
+        lv = np.clip(np.round(-20.0 * np.log10(np.maximum(pk, 1e-9))), 0, QUIET).astype(np.uint8)
+        if len(lv) == m:
+            lv.tofile(lp + ".tmp%d" % os.getpid())
+            os.replace(lp + ".tmp%d" % os.getpid(), lp)
+    return a
+
+
+def channel_wave(sdir, meta, ch, cache_dir, a, b, n=1500, budget_s=6.0, compute=True):
+    """The waveform of channel `ch` between a and b seconds, as n columns: lo and hi (whole
+    numbers, full scale = FULL; None where not worked out yet). Reading stops after budget_s
+    and says pending, like the levels."""
+    segs, t = [], 0.0
+    for s in meta.get("segments") or []:
+        d = s["frames"] / s["rate"]
+        segs.append((t, t + d, s))
+        t += d
+    a = max(0.0, min(float(a), t))
+    b = max(a, min(float(b), t))
+    nb = max(1, int(round((b - a) / WAVE_S)))
+    lo, hi = np.zeros(nb, dtype=np.int32), np.zeros(nb, dtype=np.int32)
+    known = np.zeros(nb, dtype=bool)
+    tt = a + (np.arange(nb) + 0.5) * WAVE_S
+    pending, t_start = False, time.time()
+    for s0, s1, s in segs:
+        if s1 <= a or s0 >= b:
+            continue
+        over = time.time() - t_start > budget_s
+        w = segment_wave(sdir, s, ch, cache_dir, compute=compute and not over)
+        if w is None:
+            pending = True
+            continue
+        step = max(1, int(s["rate"] * WAVE_S)) / s["rate"]
+        k = np.flatnonzero((tt >= s0) & (tt < s1))
+        if not len(k) or not len(w):
+            continue
+        i = np.minimum(len(w) - 1, ((tt[k] - s0) / step).astype(int))
+        lo[k], hi[k], known[k] = w[i, 0], w[i, 1], True
+    n = max(1, min(int(n), nb))
+    e = np.linspace(0, nb, n + 1).astype(int)[:-1]
+    ok = np.add.reduceat(known.astype(np.int32), e) > 0
+    lo_n = np.minimum.reduceat(np.where(known, lo, FULL), e)
+    hi_n = np.maximum.reduceat(np.where(known, hi, -FULL), e)
+    return {"ch": ch, "a": round(a, 3), "b": round(b, 3), "full": FULL, "pending": pending,
+            "lo": [int(v) if o else None for v, o in zip(lo_n, ok)],
+            "hi": [int(v) if o else None for v, o in zip(hi_n, ok)]}

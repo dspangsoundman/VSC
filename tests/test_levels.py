@@ -102,3 +102,22 @@ def test_each_channel_gets_its_own_line():
     assert L.signal_stats(kick)["thr_db"] > L.signal_stats(keys)["thr_db"] + 10
     # nothing but an unpatched input: nothing to go on
     assert L.signal_stats(np.full(500, 120, dtype=np.uint8)) is None
+
+
+def test_waveform(tmp_path):
+    d, meta = make(tmp_path / "s")
+    cache = str(tmp_path / "cache")
+    w = L.channel_wave(d, meta, 1, cache, 0, 40, n=4000)          # one column per hundredth of a second
+    assert not w["pending"] and len(w["hi"]) == 4000 and w["full"] == 32767
+    assert abs(w["hi"][1000] - 16384) < 40 and w["hi"][1001] < 200      # the hit at 10.00 s lasts 10 ms
+    assert abs(w["hi"][500] - 98) <= 2 and w["lo"][500] >= 0             # bleed: a steady 0.003
+    z = L.channel_wave(d, meta, 1, cache, 9.9, 10.6, n=7)
+    assert max(z["hi"]) > 16000 and z["hi"].index(max(z["hi"])) == 1 and z["hi"][6] > 16000   # hits at 10.0 and 10.5
+    # the heatmap's levels came along for free and say the same as a read of their own
+    assert sorted(f for f in os.listdir(cache) if f.endswith(".u8")) == ["seg0001-ch01.u8", "seg0002-ch01.u8", "seg0003-ch01.u8"]
+    r = L.channel_levels(d, meta, 1, cache, 0, 40, n=400, compute=False)
+    r2 = L.channel_levels(d, meta, 1, str(tmp_path / "c2"), 0, 40, n=400)
+    assert not r["pending"] and r["db"] == r2["db"] and r["regions"] == r2["regions"]
+    assert set(L.channel_wave(d, meta, 3, cache, 0, 40, n=10)["hi"]) == {0}
+    cold = L.channel_wave(d, meta, 2, str(tmp_path / "cold"), 0, 40, n=10, compute=False)
+    assert cold["pending"] and cold["hi"] == [None] * 10
